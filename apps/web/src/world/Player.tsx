@@ -37,6 +37,7 @@ import { gun, gunFrame, resetGun, SELF_GUN } from "./people/guns";
 import { HeldWeapon } from "./people/HeldWeapon";
 import { cineCamera } from "./cine/camera";
 import { chatSay, SAY_OVER, sayFromChat } from "./people/say-chat";
+import { ringHint } from "./people/ring";
 import { cine } from "./cine/state";
 
 const WALK = 2.1; // m/s
@@ -254,7 +255,7 @@ export function Player({ active }: { active: boolean }) {
     }
     // (Dentro del looping la cámara va por su hueco: no hay pared que se interponga, y la propia
     // pista, que se curva por detrás, la acercaba de golpe.)
-    const reach = Math.max(carTilt, cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z));
+    const reach = Math.max(carTilt, cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z, true));
     camReach.current = reach < camReach.current ? reach : camReach.current + (reach - camReach.current) * Math.min(1, dt * 3);
     cam.position.lerpVectors(_camTarget, _camWant, camReach.current);
     // Con su horizonte solo para este cálculo: el resto de cámaras cuentan con el de siempre.
@@ -490,6 +491,8 @@ export function Player({ active }: { active: boolean }) {
         input.jump = false;
         input.crouchPressed = false;
         if (free && !_pf.lock) bumpNpcs(body, bodyYaw.current);
+        // El ring (Arcade): a quien sube sin el modo pelea, cómo se activa (people/ring.ts).
+        if (free) ringHint(body.x, body.y, body.z, !!people.style);
         // Lo que avanza el cuerpo; en un traspié, con el signo de sus pasos (de espaldas, negativo).
         if (free) smoothSpeed(motion, Math.hypot(body.vx, body.vz) * (_pf.legs < 0 ? -1 : 1), dt);
         motion.airborne = free && !body.grounded && pk.move === "none";
@@ -579,7 +582,7 @@ export function Player({ active }: { active: boolean }) {
             _camTarget.y + 0.55 * Math.min(1, dist / CAM_DIST) - Math.sin(l.pitch) * dist,
             _camTarget.z + Math.cos(l.yaw) * dist * Math.cos(l.pitch),
           );
-          const reach = cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z);
+          const reach = cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z, true);
           // Acercarse al instante (no atravesar), alejarse con suavidad.
           camReach.current = reach < camReach.current ? reach : camReach.current + (reach - camReach.current) * Math.min(1, dt * 3);
           cam.position.lerpVectors(_camTarget, _camWant, camReach.current);

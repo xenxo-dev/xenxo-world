@@ -290,12 +290,13 @@ export function PeopleNotice() {
   const p = usePeople();
   const [, tick] = useState(0);
   const at = p.notice?.at ?? 0;
+  const ms = p.notice?.ms ?? 2500;
   useEffect(() => {
     if (!at) return;
-    const id = window.setTimeout(() => tick((n) => n + 1), 2600);
+    const id = window.setTimeout(() => tick((n) => n + 1), ms + 100);
     return () => window.clearTimeout(id);
-  }, [at]);
-  if (!p.notice || Date.now() - p.notice.at > 2500) return null;
+  }, [at, ms]);
+  if (!p.notice || Date.now() - p.notice.at > p.notice.ms) return null;
   return (
     <p role="status" className={`absolute left-1/2 top-[calc(max(1rem,env(safe-area-inset-top))+3.5rem)] max-w-[calc(100vw-2rem)] -translate-x-1/2 px-3 py-1.5 text-center text-sm text-cal ${box}`}>
       {t(p.notice.key as Key)}

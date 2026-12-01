@@ -608,7 +608,9 @@ lo que dice el cliente. Los errores van como `ERROR` con el `ref` del mensaje.
   `fall: true` y `ko: true`, y `down_until` dice hasta cuándo (`FIGHT_RESPAWN_MS`, 5 s). Mientras, y
   hasta reaparecer, no golpea (`forbidden`) ni se le golpea (se ignora). Pasado ese momento manda
   `RESPAWN {}`: vuelve con toda la vida (`HEALTH` sin `down_until`, a todos los de cerca) y el cliente
-  la pone en la entrada del lugar (`spawn` de `districts.json`); su pose siguiente llega de un salto
+  la pone en la entrada del lugar (`spawn` de `districts.json`; si cayó en un ring, `rings` de
+  `district-activities.json`, al pie de su escalera: el servidor no decide dónde, solo admite el
+  salto); su pose siguiente llega de un salto
   (como al entrar: reinicia su carrera). Antes de tiempo, `forbidden` con `detail.ms_left`; sin estar
   fuera de combate, `bad_message`. Nada se guarda.
 - **Cómo se ve** (solo cliente; no cambia las reglas): el `HIT` se manda cuando llega el golpe en la

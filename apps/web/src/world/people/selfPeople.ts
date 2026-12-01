@@ -23,6 +23,7 @@ import { FIGHT_REACH, type PairAction } from "@xenxo/protocol";
 import { people, type HitEvent, type PairEvent } from "../../net/people-store";
 import { canAttack, fightTarget, hitReady, sendHit, sendRespawn } from "../../net/people";
 import { DISTRICT_SPAWN } from "../../net/districts";
+import { ringRespawn } from "./ring";
 import { teleport } from "../../net/session";
 import { world } from "../../net/world-store";
 import { mine, remoteFeet, remoteFx } from "./where";
@@ -392,7 +393,8 @@ export function peopleFrame(dt: number, c: PeopleCtx, out: PeopleOut) {
 
 /**
  * Fuera de combate: si el golpe que lo dejó así no lo ha tirado (llegó levantándose), cae aquí; pasado
- * su tiempo, a la entrada del distrito (Player lo coloca allí al empezar el frame siguiente) y RESPAWN.
+ * su tiempo, a la entrada del distrito (en un ring, al pie de su escalera; Player lo coloca allí al
+ * empezar el frame siguiente) y RESPAWN.
  */
 function koFrame(c: PeopleCtx) {
   const id = world.sessionId;
@@ -408,7 +410,10 @@ function koFrame(c: PeopleCtx) {
     if (world.serverNow() >= until + RESPAWN_MARGIN_MS) {
       ko.phase = "respawning";
       ko.at = now;
-      teleport([DISTRICT_SPAWN[0], DISTRICT_SPAWN[1], DISTRICT_SPAWN[2]], 0);
+      // A la entrada del distrito; si cayó en un ring, al pie de su escalera (people/ring.ts).
+      const back = ringRespawn(c.body.x, c.body.y, c.body.z);
+      if (back) teleport(back.p, back.yaw);
+      else teleport([DISTRICT_SPAWN[0], DISTRICT_SPAWN[1], DISTRICT_SPAWN[2]], 0);
       sendRespawn();
     }
   } else if (now - ko.at > 1500) {

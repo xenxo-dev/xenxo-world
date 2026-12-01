@@ -2,11 +2,12 @@
 Arcade, la ciudad-salón recreativo (diseño de detalle; ver «Propuestas: las 4 ciudades de xenxo»).
 
 Recorrido: las torres son **máquinas recreativas gigantes** que miran a la plaza (pantalla viva,
-panel de mandos con su palanca y botones, marquesina y ranuras de monedas a pie de calle). En la
-plaza, la **palanca gigante** con un corro de máquinas-portal a su alrededor (los juegos del
-distrito: tools/models/generated/arcade_cabinet) y, al norte, la **pantalla del marcador** del
-Circuito Neón. El circuito sale de la plaza y da la vuelta por el primer anillo de calles, con
-placas de impulso en las rectas (district-activities.json).
+panel de mandos con su palanca y botones, marquesina y ranuras de monedas a pie de calle). En el
+centro de la plaza, **el ring** (para probar las peleas: Arcade pelea «de dibujos», con traspiés y
+caídas con física), con un corro de máquinas-portal a su alrededor (los juegos del distrito:
+tools/models/generated/arcade_cabinet); al noreste, la **palanca gigante**, y al norte, la
+**pantalla del marcador** del Circuito Neón. El circuito sale de la plaza y da la vuelta por el
+primer anillo de calles, con placas de impulso en las rectas (district-activities.json).
 
 Código de color: azul del distrito y magenta en las pantallas; amarillo para lo que se coge
 (monedas) y lo que se pulsa.
@@ -15,7 +16,9 @@ Todo en coordenadas del chunk (X este, Z sur). Las colisiones salen de aquí (`c
 """
 from __future__ import annotations
 
+import json
 import math
+import os
 
 import interiors
 from kit import CHUNK, Part, finish, mat
@@ -25,13 +28,21 @@ CX = CZ = 32.0
 BLUE, MAGENTA, YELLOW, RED = "#4fa3ff", "#ff4fd8", "#ffd54f", "#ff4f6d"
 ALLEY = 2.0
 
-# Palanca gigante del centro de la plaza.
+# Palanca gigante, al noreste de la plaza (el centro es del ring).
+JOY = (49.5, 14.5)
 STICK_BASE = (2.6, 1.0)       # radio y alto de la base
 STICK = (0.3, 3.6, 1.0)       # radio del palo, alto hasta la bola, radio de la bola (bajo: no tapa el marcador)
 # Pantalla del marcador (el panel lo dibuja el cliente: scoreboard@1), al norte de la plaza.
 BOARD = {"x0": 25.6, "x1": 38.4, "z": 21.0, "y0": 7.2, "y1": 14.8}
 # Callejón del eje (manzanas del norte y del sur): una galería ancha que deja ver la plaza desde la puerta.
 AXIS_GALLERY = 6.0
+# El ring del centro de la plaza: la lona a `h` m, de 2·`half` de lado; los postes de las esquinas a
+# `post` del centro y `post_h` sobre la lona; tres cuerdas (alturas sobre la lona) que paran a quien
+# sale despedido; dos entradas (norte y sur) de 2·`gate` con su escalera de dos peldaños de `step`
+# de fondo; y encima, la parrilla de focos a `truss` m sobre cuatro pilares a `pillar` del centro.
+RING = {"x": CX, "z": CZ, "half": 3.6, "h": 0.9, "post": 3.15, "post_h": 1.5, "ropes": (0.45, 0.85, 1.25),
+        "gate": 0.8, "step": 0.45, "truss": 5.6, "pillar": 4.4}
+ACTIVITIES = os.path.join(os.path.dirname(__file__), "..", "..", "apps", "realtime", "src", "district-activities.json")
 
 
 def _box(p: Part, x0, z0, x1, z1, y0, y1, m, skip=()):
@@ -159,11 +170,92 @@ def cabinet_tower(p: Part, b: dict, rnd, detail: int) -> None:
 
 
 # --------------------------------------------------------------------------------------
-# Plaza: palanca gigante y pantalla del marcador
+# Plaza: el ring, la palanca gigante y la pantalla del marcador
 # --------------------------------------------------------------------------------------
 
+def ring(p: Part, detail: int) -> None:
+    """El ring del centro de la plaza (ver RING). Sus colisiones, en `colliders`."""
+    R = RING
+    x, z, H, h, P, G = R["x"], R["z"], R["half"], R["h"], R["post"], R["gate"]
+    seg = 16 if detail else 8
+    dark = mat("metal", "#151a28")
+    steel = mat("metal", "#c8cfdc")
+    blue, magenta, yellow, cyan = mat("neon", BLUE), mat("neon", MAGENTA), mat("neon", YELLOW), mat("neon", "#36d9ff")
+    # La plataforma: el faldón oscuro, su franja de luz (solo los lados, algo por fuera) y la lona.
+    _box(p, x - H, z - H, x + H, z + H, 0, h - 0.08, dark, skip=("-z", "+z"))
+    _box(p, x - H, z - H, x + H, z + H, h - 0.08, h, mat("tela", "#2b3552"), skip=("-z",))
+    _box(p, x - H - 0.03, z - H - 0.03, x + H + 0.03, z + H + 0.03, 0.5, 0.58, blue, skip=("-z", "+z"))
+    # Un aro de luz en la lona.
+    cx, cy = _xz(x, z)
+    n = 48 if detail else 24
+    p.tube([(cx + 1.4 * math.cos(2 * math.pi * k / n), cy + 1.4 * math.sin(2 * math.pi * k / n), h + 0.012) for k in range(n)],
+           0.025, magenta, segments=6 if detail else 4, closed=True)
+    # Los postes de las esquinas, con su protector (rojo y azul en las esquinas de cada uno) y su luz.
+    pads = {(-1, -1): RED, (1, 1): BLUE, (1, -1): "#e8ecf4", (-1, 1): "#e8ecf4"}
+    for (sx, sz), c in pads.items():
+        px, pz = x + sx * P, z + sz * P
+        qx, qy = _xz(px, pz)
+        p.cylinder((qx, qy, h), 0.09, R["post_h"], steel, segments=seg)
+        _box(p, px - 0.14, pz - 0.14, px + 0.14, pz + 0.14, h + 0.3, h + 1.4, mat("tela", c))
+        p.sphere((qx, qy, h + R["post_h"] + 0.06), 0.11, yellow, subdiv=2 if detail else 1)
+    # Las entradas: dos postes bajos a cada lado de cada una (norte y sur).
+    top = h + R["ropes"][-1] + 0.1
+    for gz in (z - P, z + P):
+        for gx in (x - G, x + G):
+            qx, qy = _xz(gx, gz)
+            p.cylinder((qx, qy, h), 0.06, top - h, steel, segments=seg // 2)
+            p.sphere((qx, qy, top + 0.04), 0.08, yellow, subdiv=1)
+    # Las cuerdas: abajo azul, en medio cian y arriba magenta; norte y sur, partidas por su entrada.
+    sides = [((x - P, z - P), (x - P, z + P)), ((x + P, z - P), (x + P, z + P))]
+    for gz in (z - P, z + P):
+        sides += [((x - P, gz), (x - G, gz)), ((x + G, gz), (x + P, gz))]
+    for rh, m in zip(R["ropes"], (blue, cyan, magenta)):
+        for (ax, az), (bx, bz) in sides:
+            (a0, a1), (b0, b1) = _xz(ax, az), _xz(bx, bz)
+            p.tube([(a0, a1, h + rh), (b0, b1, h + rh)], 0.03, m, segments=8 if detail else 5)
+    # Las escaleras (dos peldaños de 0,3 m) hasta cada entrada, con el borde de cada peldaño en amarillo.
+    st = R["step"]
+    for s in (1, -1):
+        e = z + s * H
+        # El peldaño de abajo, entero; el de arriba, encima de su mitad de dentro. Sin las caras que tocan
+        # el faldón ni las que quedan dentro del otro.
+        za, zb = sorted((e, e + s * 2 * st))
+        _box(p, x - G, za, x + G, zb, 0, 0.3, dark, skip=("-z", "+y" if s > 0 else "-y"))
+        za, zb = sorted((e, e + s * st))
+        _box(p, x - G, za, x + G, zb, 0.3, 0.6, dark, skip=("-z", "+y" if s > 0 else "-y"))
+        for (d, y1) in ((2 * st, 0.3), (st, 0.6)):
+            za, zb = sorted((e + s * (d - 0.06), e + s * d))
+            _box(p, x - G + 0.03, za, x + G - 0.03, zb, y1, y1 + 0.02, yellow, skip=("-z",))
+    # La parrilla de focos: cuatro pilares, el marco arriba (con luz por debajo), un foco en medio de
+    # cada lado y, al este y al oeste, la marquesina: un panel oscuro con su marco de luz por fuera,
+    # donde va su cartel (district-activities.json: sobre una pantalla viva no se leía). Al norte y al
+    # sur no: desde la plaza tapaban la pantalla del marcador.
+    Q, T = R["pillar"], R["truss"]
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            _box(p, x + sx * Q - 0.12, z + sz * Q - 0.12, x + sx * Q + 0.12, z + sz * Q + 0.12, 0, T, dark, skip=("-z", "+z"))
+    w = 0.14
+    _box(p, x - Q - w, z - Q - w, x + Q + w, z - Q + w, T, T + 0.3, dark)
+    _box(p, x - Q - w, z + Q - w, x + Q + w, z + Q + w, T, T + 0.3, dark)
+    _box(p, x - Q - w, z - Q + w, x - Q + w, z + Q - w, T, T + 0.3, dark, skip=("+y", "-y"))
+    _box(p, x + Q - w, z - Q + w, x + Q + w, z + Q - w, T, T + 0.3, dark, skip=("+y", "-y"))
+    for (a0, b0, a1, b1) in ((x - Q, z - Q - 0.05, x + Q, z - Q + 0.05), (x - Q, z + Q - 0.05, x + Q, z + Q + 0.05),
+                             (x - Q - 0.05, z - Q + w, x - Q + 0.05, z + Q - w), (x + Q - 0.05, z - Q + w, x + Q + 0.05, z + Q - w)):
+        _box(p, a0, b0, a1, b1, T - 0.03, T, magenta, skip=("+z",))
+    for (fx, fz) in ((x, z - Q), (x, z + Q), (x - Q, z), (x + Q, z)):
+        _box(p, fx - 0.22, fz - 0.22, fx + 0.22, fz + 0.22, T - 0.42, T, dark)
+        _box(p, fx - 0.16, fz - 0.16, fx + 0.16, fz + 0.16, T - 0.45, T - 0.42, mat("farol", "#fff1d6"), skip=("+z",))
+    for s in (1, -1):
+        mx = x + s * Q
+        _box(p, mx - 0.1, z - 1.9, mx + 0.1, z + 1.9, T + 0.3, T + 1.4, dark, skip=("-z",))
+        xa, xb = sorted((mx + s * 0.1, mx + s * 0.13))
+        for (a0, a1, y0, y1) in ((-1.85, 1.85, 0.35, 0.4), (-1.85, 1.85, 1.3, 1.35), (-1.85, -1.8, 0.4, 1.3), (1.8, 1.85, 0.4, 1.3)):
+            _box(p, xa, z + a0, xb, z + a1, T + y0, T + y1, magenta, skip=("-x" if s > 0 else "+x",))
+
+
 def plaza(p: Part, detail: int) -> None:
-    cx, cy = _xz(CX, CZ)
+    ring(p, detail)
+    cx, cy = _xz(*JOY)
     seg = 32 if detail else 16
     r, hb = STICK_BASE
     p.cylinder((cx, cy, 0), r, hb, mat("metal", "#1b1f2e"), segments=seg)
@@ -195,15 +287,61 @@ def colliders() -> list[list[float]]:
         boxes.append([round((x0 + x1) / 2, 3), round((y0 + y1) / 2, 3), round((z0 + z1) / 2, 3),
                       round((x1 - x0) / 2, 3), round((y1 - y0) / 2, 3), round((z1 - z0) / 2, 3)])
 
+    jx, jz = JOY
     r, hb = STICK_BASE
     a = r * 0.88
-    add(CX - a, CZ - a, CX + a, CZ + a, 0, hb)
+    add(jx - a, jz - a, jx + a, jz + a, 0, hb)
     rs, hs, rb = STICK
-    add(CX - rs, CZ - rs, CX + rs, CZ + rs, hb, hs)
+    add(jx - rs, jz - rs, jx + rs, jz + rs, hb, hs)
+    # El ring: la plataforma, las escaleras, las cuerdas (20 cm de grueso: paran también a quien sale
+    # despedido; las entradas, libres) y los pilares de la parrilla de focos.
+    R = RING
+    x, z, H, h, P, G, st = R["x"], R["z"], R["half"], R["h"], R["post"], R["gate"], R["step"]
+    add(x - H, z - H, x + H, z + H, 0, h)
+    for s in (1, -1):
+        e = z + s * H
+        za, zb = sorted((e, e + s * 2 * st))
+        add(x - G, za, x + G, zb, 0, 0.3)
+        za, zb = sorted((e, e + s * st))
+        add(x - G, za, x + G, zb, 0.3, 0.6)
+    y0, y1, t = h + R["ropes"][0] - 0.2, h + R["ropes"][-1] + 0.12, 0.1
+    add(x - P - t, z - P, x - P + t, z + P, y0, y1)
+    add(x + P - t, z - P, x + P + t, z + P, y0, y1)
+    for gz in (z - P, z + P):
+        add(x - P, gz - t, x - G, gz + t, y0, y1)
+        add(x + G, gz - t, x + P, gz + t, y0, y1)
+    Q = R["pillar"]
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            add(x + sx * Q - 0.12, z + sz * Q - 0.12, x + sx * Q + 0.12, z + sz * Q + 0.12, 0, R["truss"] + 0.3)
     B = BOARD
     for x in (B["x0"], B["x1"]):
         add(x - 0.35, B["z"] - 0.35, x + 0.35, B["z"] + 0.35, 0, B["y1"] + 1.4)
     return boxes
+
+
+def write_ring(path: str = ACTIVITIES) -> None:
+    """
+    Deja en la ficha de Arcade lo del ring: dónde está (`rings`: la web pone ahí a la gente de la
+    ciudad que se acerca a mirar, avisa de que hace falta el modo pelea y devuelve al pie de la
+    escalera a quien cae fuera de combate) y sus carteles, en la marquesina del este y en la del
+    oeste. Lo suyo lleva `ring: true` (no lo toques a mano).
+    """
+    R = RING
+    x, z, Q, T = R["x"], R["z"], R["pillar"], R["truss"]
+    data = json.load(open(path, encoding="utf-8"))
+    a = data["arcade"]
+    own = lambda e: e.get("ring")  # noqa: E731
+    a["rings"] = [{"p": [x, 0, z], "half": R["half"], "h": R["h"], "post": R["post"], "gate": R["gate"]}]
+    labels = []
+    for s, yaw in ((1, 90), (-1, 270)):
+        mx = round(x + s * (Q + 0.16), 3)
+        labels.append({"text": {"es": "EL RING", "en": "THE RING"}, "p": [mx, round(T + 1.0, 3), z], "yaw": yaw, "size": 0.5, "ring": True})
+        labels.append({"text": {"es": "Modo pelea en la rueda de acciones (G)", "en": "Fight mode in the action wheel (G)"},
+                       "p": [mx, round(T + 0.6, 3), z], "yaw": yaw, "size": 0.15, "width": 3.4, "max_distance": 30, "ring": True})
+    a["labels"] = [e for e in a.get("labels", []) if not own(e)] + labels
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def build(p: Part, buildings: list[dict], rnd, detail: int) -> None:

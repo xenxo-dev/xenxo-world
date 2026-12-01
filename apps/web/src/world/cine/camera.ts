@@ -60,7 +60,7 @@ export function cineCamera(cam: THREE.PerspectiveCamera, x: number, y: number, z
     _want.set(_target.x + Math.sin(a) * r, _target.y - 0.6 + k * 12, _target.z + Math.cos(a) * r);
   }
   // Como la cámara normal: si hay una pared en medio, se acerca en vez de atravesarla.
-  cam.position.lerpVectors(_target, _want, cameraReach(_target.x, _target.y, _target.z, _want.x, _want.y, _want.z));
+  cam.position.lerpVectors(_target, _want, cameraReach(_target.x, _target.y, _target.z, _want.x, _want.y, _want.z, true));
   cam.lookAt(_target);
   return true;
 }

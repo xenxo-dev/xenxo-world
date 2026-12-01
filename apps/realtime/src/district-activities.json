@@ -1,5 +1,5 @@
 {
-  "$comment": "Actividades del sistema en cada distrito (coordenadas del chunk: X este, Z sur, metros). Las siembra districts.ts como entidades con dueño `system` (collectible@1, checkpoint@1, scoreboard@1), sus carreras (`races`: salida, puntos y meta), placas de impulso (`boosts`), máquinas-portal (`cabinets`, las llena el Worker con los juegos del distrito), carteles (`labels`), tableros de baldosas (`tiles`), juegos de pillar (`games`: su corro, tag@1, con su zona; el cartel y el marcador van en `labels` y `boards`), la zona de pruebas (`sandbox`: rectángulo donde cualquier cuenta construye con piezas básicas; se vacía cada día) y su atrezo modelado (`props`: pieza de seed-assets, posición, giro y caja de colisión). Las posiciones salen del diseño de cada ciudad (tools/forge/cero.py…): si mueves la ciudad, revisa esto. Los textos van como datos (`note`, `title`) en ES y EN. `billboards` (Distrito Cero): anuncios de fachada que el Worker llena con las portadas de los proyectos más nuevos (syncBillboards); la forja (cero.py) pone su marco en el mismo sitio.",
+  "$comment": "Actividades del sistema en cada distrito (coordenadas del chunk: X este, Z sur, metros). Las siembra districts.ts como entidades con dueño `system` (collectible@1, checkpoint@1, scoreboard@1), sus carreras (`races`: salida, puntos y meta), placas de impulso (`boosts`), máquinas-portal (`cabinets`, las llena el Worker con los juegos del distrito), carteles (`labels`), tableros de baldosas (`tiles`), juegos de pillar (`games`: su corro, tag@1, con su zona; el cartel y el marcador van en `labels` y `boards`), la zona de pruebas (`sandbox`: rectángulo donde cualquier cuenta construye con piezas básicas; se vacía cada día) y su atrezo modelado (`props`: pieza de seed-assets, posición, giro y caja de colisión). Las posiciones salen del diseño de cada ciudad (tools/forge/cero.py…): si mueves la ciudad, revisa esto. Los textos van como datos (`note`, `title`) en ES y EN. `billboards` (Distrito Cero): anuncios de fachada que el Worker llena con las portadas de los proyectos más nuevos (syncBillboards); la forja (cero.py) pone su marco en el mismo sitio. `rings` (Arcade): el ring del centro de la plaza (lo escribe la forja, arcade.py → write_ring: no lo toques a mano); no se siembra, lo lee la web (people/ring.ts: el aviso al subir sin el modo pelea y dónde vuelve quien cae fuera de combate; city/nav.ts: dónde se ponen a mirar los de la ciudad).",
   "cero": {
     "hunts": [
       {
@@ -772,9 +772,9 @@
           },
           {
             "p": [
-              36.8,
+              38.2,
               1.2,
-              27.5
+              26.1
             ]
           },
           {
@@ -1543,6 +1543,66 @@
         "width": 5,
         "max_distance": 40,
         "vertigo": true
+      },
+      {
+        "text": {
+          "es": "EL RING",
+          "en": "THE RING"
+        },
+        "p": [
+          36.56,
+          6.6,
+          32.0
+        ],
+        "yaw": 90,
+        "size": 0.5,
+        "ring": true
+      },
+      {
+        "text": {
+          "es": "Modo pelea en la rueda de acciones (G)",
+          "en": "Fight mode in the action wheel (G)"
+        },
+        "p": [
+          36.56,
+          6.2,
+          32.0
+        ],
+        "yaw": 90,
+        "size": 0.15,
+        "width": 3.4,
+        "max_distance": 30,
+        "ring": true
+      },
+      {
+        "text": {
+          "es": "EL RING",
+          "en": "THE RING"
+        },
+        "p": [
+          27.44,
+          6.6,
+          32.0
+        ],
+        "yaw": 270,
+        "size": 0.5,
+        "ring": true
+      },
+      {
+        "text": {
+          "es": "Modo pelea en la rueda de acciones (G)",
+          "en": "Fight mode in the action wheel (G)"
+        },
+        "p": [
+          27.44,
+          6.2,
+          32.0
+        ],
+        "yaw": 270,
+        "size": 0.15,
+        "width": 3.4,
+        "max_distance": 30,
+        "ring": true
       }
     ],
     "props": [
@@ -1778,6 +1838,19 @@
           9.0
         ],
         "vertigo": true
+      }
+    ],
+    "rings": [
+      {
+        "p": [
+          32.0,
+          0,
+          32.0
+        ],
+        "half": 3.6,
+        "h": 0.9,
+        "post": 3.15,
+        "gate": 0.8
       }
     ]
   },

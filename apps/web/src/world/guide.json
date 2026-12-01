@@ -10,9 +10,10 @@
   "arcade": [
     { "id": "gp", "race": "gp" },
     { "id": "vertigo", "race": "vertigo" },
+    { "id": "ring", "at": [32, 0.9, 34.2], "yaw": 0 },
     { "id": "circuito", "race": "circuito" },
     { "id": "maquinas", "cabinet": 0 },
-    { "id": "palanca", "at": [32, 0, 38], "yaw": 0 }
+    { "id": "palanca", "at": [49.5, 0, 21], "yaw": 0 }
   ],
   "pixel": [
     { "id": "tablero", "at": [32, 0, 32], "yaw": 0 },

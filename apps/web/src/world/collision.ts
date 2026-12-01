@@ -488,10 +488,18 @@ export function ceilingHeight(x: number, z: number, r: number, minBottom: number
   return c;
 }
 
-/** ¿Está el punto dentro de alguna caja (con margen)? */
-function inside(x: number, y: number, z: number, margin: number) {
+/**
+ * Lo fino y bajo (las cuerdas del ring, barandillas, vallas: de 24 cm de grueso y 1,6 m de alto como
+ * mucho) no tapa la vista: la cámara ve a través en vez de echarse encima de quien está detrás.
+ */
+const SEE_THIN = 0.12;
+const SEE_LOW = 0.8;
+
+/** ¿Está el punto dentro de alguna caja (con margen)? Con `see`, sin lo fino y bajo. */
+function inside(x: number, y: number, z: number, margin: number, see = false) {
   for (const b of boxes) {
     if (Math.abs(y - b.y) > b.hy + margin) continue;
+    if (see && b.hy <= SEE_LOW && Math.min(b.hx, b.hz) <= SEE_THIN) continue;
     const dx = x - b.x;
     const dz = z - b.z;
     const lx = dx * b.c - dz * b.s;
@@ -503,9 +511,11 @@ function inside(x: number, y: number, z: number, margin: number) {
 
 /**
  * Fracción (0..1) del segmento objetivo→cámara que se puede recorrer sin meterse en una pared.
- * La cámara en tercera persona usa esto para no atravesar los edificios.
+ * La cámara en tercera persona usa esto para no atravesar los edificios; con `see`, lo fino y bajo
+ * no la para (en un ring, cada vez que alguien llegaba a las cuerdas la cámara se le echaba encima).
+ * El arco de teletransporte de las gafas no lo pasa: una barandilla sí lo para.
  */
-export function cameraReach(tx: number, ty: number, tz: number, cx: number, cy: number, cz: number): number {
+export function cameraReach(tx: number, ty: number, tz: number, cx: number, cy: number, cz: number, see = false): number {
   refresh();
   let limit = 1;
   if (meshCols.size) {
@@ -519,7 +529,7 @@ export function cameraReach(tx: number, ty: number, tz: number, cx: number, cy: 
   for (let i = 1; i <= steps; i++) {
     const k = i / steps;
     if (k > limit) break;
-    if (inside(tx + (cx - tx) * k, ty + (cy - ty) * k, tz + (cz - tz) * k, 0.25)) return Math.max(0.15, Math.min(limit, (i - 1) / steps));
+    if (inside(tx + (cx - tx) * k, ty + (cy - ty) * k, tz + (cz - tz) * k, 0.25, see)) return Math.max(0.15, Math.min(limit, (i - 1) / steps));
   }
   return limit;
 }

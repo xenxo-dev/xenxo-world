@@ -10,7 +10,7 @@ No hay empresa detrás: el mundo es AGPL, lo que usan los creadores es MIT y se 
 
 | [Vertical](https://xenxo.io/d/vertical) | [Distrito Cero](https://xenxo.io/d/cero) | [Arcade](https://xenxo.io/d/arcade) |
 |---|---|---|
-| [![Vertical: torres de caravanas apiladas](apps/web/public/og/vertical.jpg)](https://xenxo.io/d/vertical) | [![Distrito Cero: la ciudad ciberpunk de Xen](apps/web/public/og/cero.jpg)](https://xenxo.io/d/cero) | [![Arcade: la palanca gigante y las máquinas](apps/web/public/og/arcade.jpg)](https://xenxo.io/d/arcade) |
+| [![Vertical: torres de caravanas apiladas](apps/web/public/og/vertical.jpg)](https://xenxo.io/d/vertical) | [![Distrito Cero: la ciudad ciberpunk de Xen](apps/web/public/og/cero.jpg)](https://xenxo.io/d/cero) | [![Arcade: el ring y las máquinas](apps/web/public/og/arcade.jpg)](https://xenxo.io/d/arcade) |
 
 **Si creas, tres caminos** (ninguno te obliga a desplegar el mundo):
 

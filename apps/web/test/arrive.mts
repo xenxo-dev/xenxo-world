@@ -18,6 +18,7 @@ import activities from "../../realtime/src/district-activities.json";
 import { DISTRICT_BOUNDS, DISTRICTS, districtSeed } from "../../realtime/src/districts.ts";
 import { world } from "../src/net/world-store";
 import { directPlace, GUIDED, spotIds, spotOf } from "../src/world/guide";
+import { ringRespawn, ringsOf, ringUnder } from "../src/world/people/ring";
 import { createBody, placeBody, stepBody, STEP_UP, type Body } from "../src/world/locomotion";
 import { createParkour, parkourStep, resetParkour, type ParkourInput } from "../src/world/parkour/moves";
 import { failedUrl, gone, RETRY_MS, retryIn } from "../src/world/retry";
@@ -127,6 +128,25 @@ console.log("Cada sitio tiene suelo con lo que manda el servidor (sin mallas)");
     if (!doors.length || !DISTRICTS.some((x) => x.id === id)) continue;
     const bad = doors.map((pt) => ({ p: pt.to.p, b: arrive(id, pt.to.p, 0) })).filter((r) => !stays(r.b, r.p));
     check(bad.length === 0, `${id}: sus ${doors.length} puertas dejan en un sitio con suelo${bad.length ? ` — ${bad.map((r) => `[${r.p.join(", ")}] → ${fmt(r.b)}`).join("; ")}` : ""}`);
+  }
+  // El ring (Arcade): quien cae fuera de combate en él vuelve al pie de su escalera (people/ring.ts),
+  // en el suelo, libre y fuera del ring; fuera de él, a la entrada del distrito.
+  for (const d of DISTRICTS) {
+    const rings = ringsOf(d.chunk);
+    if (!rings.length) continue;
+    const bad: string[] = [];
+    for (const r of rings)
+      for (const [dx, dz] of [[0, 1.2], [0, -1.2], [2.5, 2.5], [-2.8, -0.4]] as const) {
+        const back = ringRespawn(r.p[0] + dx, r.h, r.p[2] + dz, rings);
+        if (!back) {
+          bad.push(`[${dx}, ${dz}] → nada`);
+          continue;
+        }
+        const b = arrive(d.id, back.p, 0);
+        if (!stays(b, back.p) || ringUnder(b.x, b.y, b.z) || Math.abs(b.z - r.p[2]) < r.half + 1) bad.push(`[${dx}, ${dz}] → ${fmt(b)}`);
+      }
+    check(bad.length === 0, `${d.id}: quien cae en su ring vuelve al pie de la escalera, en el suelo y fuera${bad.length ? ` — ${bad.join("; ")}` : ""}`);
+    check(ringRespawn(rings[0]!.p[0] + 12, 0, rings[0]!.p[2], rings) === null, `${d.id}: lejos del ring, a la entrada del distrito`);
   }
 }
 

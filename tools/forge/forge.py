@@ -138,6 +138,7 @@ def main() -> None:
     # Y lo que sale del trazado del circuito de Arcade: la carrera, la parrilla, las placas de turbo…
     circuit.write_activities()
     vertigo.write_activities()
+    arcade.write_ring()
     # Las colisiones de las ciudades de los distritos (las mismas cajas que sus edificios).
     city.write_colliders(dl, dl["districts"])
     # La plaza también tiene su isla en el nexo, con su decorado mediterráneo.

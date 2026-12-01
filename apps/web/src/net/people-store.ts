@@ -61,8 +61,8 @@ class PeopleStore {
   pairs: PairEvent[] = [];
   /** Propuestas recibidas: de quién, qué y cuándo. */
   offers: { from: string; kind: PairAction; at: number }[] = [];
-  /** Aviso corto para el HUD (clave de i18n) y cuándo. */
-  notice: { key: string; at: number } | null = null;
+  /** Aviso corto para el HUD (clave de i18n), cuándo y cuánto se queda (ms). */
+  notice: { key: string; at: number; ms: number } | null = null;
   /** Último golpe recibido por cada sesión (para dibujar su caída). */
   lastHit = new Map<string, HitEvent>();
   /** Esta sesión (de WELCOME). */
@@ -93,8 +93,8 @@ class PeopleStore {
     return () => void this.pairListeners.delete(fn);
   }
 
-  setNotice(key: string) {
-    this.notice = { key, at: Date.now() };
+  setNotice(key: string, ms = 2500) {
+    this.notice = { key, at: Date.now(), ms };
     this.bump();
   }
 

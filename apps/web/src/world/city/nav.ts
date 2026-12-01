@@ -93,6 +93,8 @@ interface Acts {
   props?: Prop[];
   billboards?: { p: [number, number, number]; yaw: number; size: [number, number] }[];
   labels?: { p: [number, number, number]; yaw: number; flat?: boolean }[];
+  /** El ring de Arcade (la forja: arcade.py → write_ring): centro, medio lado y alto de la lona. */
+  rings?: { p: [number, number, number]; half: number; h: number }[];
 }
 interface Life {
   rooms: { rect: [number, number, number, number]; y1: number; door: { x: number; z: number; axis: "x" | "z"; w: number; y: number } }[];
@@ -345,6 +347,16 @@ export function buildNav(id: string): CityNav | null {
     if (l.flat || l.p[1] > 4) continue;
     const a = l.yaw * DEG, fx = Math.sin(a), fz = Math.cos(a);
     poi("look", l.p[0] + fx * 1.6, 0, l.p[2] + fz * 1.6, faceYaw(-fx, -fz), [6, 12], null, [l.p[0], l.p[1], l.p[2]]);
+  }
+  // El ring (Arcade): alrededor, a metro y medio de la lona, mirándola (a quien pelea encima lo miran
+  // igual que a cualquier pelea: `watch`). Por los lados de las escaleras (norte y sur), a los lados de
+  // ellas; por los otros, también en medio.
+  for (const g of acts?.rings ?? []) {
+    const d = g.half + 1.6;
+    const look: [number, number, number] = [g.p[0], g.h + 1.0, g.p[2]];
+    for (const [ox, oz] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const)
+      for (const t of oz ? [-2, 2] : [-2, 0, 2])
+        poi("look", g.p[0] + ox * d + (oz ? t : 0), 0, g.p[2] + oz * d + (ox ? t : 0), faceYaw(-ox, -oz), [10, 24], null, look);
   }
   // La gente de la calle de Cero (la forja: cero.py → street_life): sus sitios, ahora para cualquiera.
   // Los que charlan juntos (a menos de 2,2 m) son un grupo; los de pie junto a quien baila, su público.
