@@ -4,7 +4,9 @@
  * desde CityLife e Interiors al colocar a cada persona, se convierte en lo que se ve:
  *
  *   - Un golpe flojo: lo encaja (el tronco y la cabeza ceden, people/rig.ts), con el gesto según de
- *     dónde le viene, da un traspié, mira un momento a quien ha sido y vuelve a su sitio.
+ *     dónde le viene, da un traspié de verdad (people/stagger.ts: los pasos hacia donde le empujan, los
+ *     brazos abiertos para no caerse y, si hay una pared a mano, se apoya en ella), mira un momento a
+ *     quien ha sido y vuelve a su sitio.
  *   - Uno fuerte o un atropello: cae con física (people/ragdoll.ts, la misma que las personas), se
  *     queda un momento en el suelo, se da la vuelta si quedó boca abajo, se levanta desde la pose en
  *     que quedó y vuelve andando a su sitio y a lo suyo (los ciudadanos, `free`, siguen desde donde
@@ -25,13 +27,14 @@ import { FALL_MAX, hitSide, npcFallFor, RISE, RUN_OVER } from "./people/fight";
 import { thud } from "./people/fight-audio";
 import { loadRagdolls, ragdolls } from "./people/ragdoll";
 import { createFx, type Lying, type Rig } from "./people/rig";
+import { createStagger, STAGGER_DUR, staggerArms, startStagger, stepStagger, stopStagger, type Stagger } from "./people/stagger";
 
 /** Por encima de esta velocidad (m/s), cae; por debajo, lo encaja y da un traspié. */
 export const FALL_SPEED = 2.5;
 /** En el suelo antes de levantarse (s, desde que se para); atropellada, algo más. */
 const LIE = 1.1, LIE_RUN = 1.9;
-/** Encajar un golpe flojo (s). */
-const REACT = 0.6;
+/** Encajar un golpe flojo (s): lo que dura el traspié. */
+const REACT = STAGGER_DUR;
 /** Vuelta a su sitio andando (m/s) y lo más que puede tardar (s). */
 const WALK_BACK = 1.3, BACK_MAX = 9;
 /** Sin física: lo que tarda en caer redondo con la animación (ko_fall). */
@@ -71,6 +74,8 @@ interface Knock {
   glare: number;
   /** De la gente que anda libre (ciudadanos): al acabar no vuelve a ningún sitio, sigue desde ahí. */
   free: boolean;
+  /** El traspié de un golpe flojo. */
+  stg: Stagger;
 }
 
 const states = new WeakMap<Motion, Knock>();
@@ -140,12 +145,13 @@ export function knockReset(motion: Motion) {
   if (!st || st.phase === "none") return;
   motion.fx?.rig?.cancelFall();
   if (motion.fx) motion.fx.look.w = 0;
+  stopStagger(st.stg, motion.fx ?? null);
   st.phase = "none";
   motion.emote = null;
 }
 
 function fresh(): Knock {
-  return { phase: "none", t: 0, last: 0, nx: 0, nz: 1, speed: 0, run: false, ox: 0, oy: 0, oz: 0, yaw: 0, vx: 0, vz: 0, rolled: false, lastY: 0, lastVy: 0, glare: 0, free: false };
+  return { phase: "none", t: 0, last: 0, nx: 0, nz: 1, speed: 0, run: false, ox: 0, oy: 0, oz: 0, yaw: 0, vx: 0, vz: 0, rolled: false, lastY: 0, lastVy: 0, glare: 0, free: false, stg: createStagger() };
 }
 
 /** Le acaban de dar. */
@@ -170,6 +176,7 @@ function hit(st: Knock, g: THREE.Object3D, x: number, y: number, z: number, yaw:
   const rig = motion.fx?.rig ?? null;
   const pose = motion.emote;
   motion.speed = 0;
+  stopStagger(st.stg, motion.fx ?? null);
   place(g, x, y, z, st);
   if (speed >= FALL_SPEED) {
     const sim = ragdolls();
@@ -206,10 +213,10 @@ function hit(st: Knock, g: THREE.Object3D, x: number, y: number, z: number, yaw:
   const low = !!pose && LOW_POSES.has(pose);
   _dir[0] = nx;
   _dir[1] = nz;
-  if (!low) motion.emote = hitSide(_dir, st.yaw).back < -0.45 ? "hit_back" : head ? "hit_head" : "hit_body";
-  const push = low ? 0 : speed * 0.9;
-  st.vx = nx * push;
-  st.vz = nz * push;
+  if (!low) {
+    motion.emote = hitSide(_dir, st.yaw).back < -0.45 ? "hit_back" : head ? "hit_head" : "hit_body";
+    startStagger(st.stg, nx, nz, speed * 0.9, st.yaw, x + st.ox, y + st.oy, z + st.oz, rig.size.shoulder * 0.95);
+  }
   rig.flinch(nx, nz, Math.min(1, speed / 3), head);
 }
 
@@ -229,12 +236,19 @@ function frame(st: Knock, dt: number, g: THREE.Object3D, x: number, y: number, z
   }
   switch (st.phase) {
     case "react": {
-      const k = Math.max(0, 1 - st.t / REACT);
-      st.ox += st.vx * k * k * dt;
-      st.oz += st.vz * k * k * dt;
+      // El traspié: los pasos (hacia atrás, con velocidad negativa), el giro y los brazos.
+      const o = stepStagger(st.stg, dt);
       motion.speed = 0;
+      if (o) {
+        st.ox += o.vx * dt;
+        st.oz += o.vz * dt;
+        st.yaw += o.turn;
+        motion.speed = o.legs;
+        if (fx) staggerArms(st.stg, fx, x + st.ox, y + st.oy, z + st.oz, st.yaw, rig?.size ?? null, o.arms);
+      }
       place(g, x, y, z, st);
       if (st.t >= REACT) {
+        stopStagger(st.stg, fx ?? null);
         if (motion.emote === "hit_back" || motion.emote === "hit_head" || motion.emote === "hit_body") motion.emote = null;
         if (st.free) return finish(st, motion);
         next(st, "back");

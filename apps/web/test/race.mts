@@ -24,6 +24,7 @@ import {
 import { SEED_ASSETS } from "../../realtime/src/seed-assets.ts";
 import { crashWith, gridHold, myRun, nextRound, PODIUM_MS, startLights, stillRacing, type RoundPayload, type RoundState } from "../src/net/round.ts";
 import { CarSim, loadRapier, type StaticSource } from "../src/world/vehicle/physics.ts";
+import { isDamaged } from "../src/world/vehicle/damage.ts";
 import { ghostPose, rivalGap, setRivalLap, soloRival, type GhostLap } from "../src/net/house-rival.ts";
 
 let fails = 0;
@@ -378,6 +379,8 @@ const settle = (secs = 1) => {
   check(top.y > 17 && top.v > 12, "pasa por lo alto del looping con velocidad para no caerse");
   check(airMax > 0.35 && airMax < 1.6, "vuela en el salto, y solo en el salto");
   check(impact < 12, "sin golpes fuertes (ni al pie del looping ni al caer del salto)");
+  // El daño (damage.ts): ni el looping, que lleva el coche por sus quitamiedos, ni las caídas de los saltos abollan.
+  check(!isDamaged(sim.damage), `dos vueltas limpias: el coche, como nuevo (${[...sim.damage.dent].join(",")} · ruedas ${[...sim.damage.wheel].join(",")})`);
   check(roundOver(round, t * 1000), "al llegar el único que corre, la ronda se acaba");
 }
 

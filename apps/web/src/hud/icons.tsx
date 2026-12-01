@@ -99,6 +99,16 @@ export function CarIcon() {
   );
 }
 
+/** Arreglar el coche (una llave inglesa). */
+export function WrenchIcon() {
+  return (
+    <svg aria-hidden className="h-5 w-5" {...svg}>
+      <path d="M14.7 6.3a4 4 0 0 0 4.9 5.2l-8.4 8.4a2 2 0 0 1-2.8-2.8l8.4-8.4a4 4 0 0 0-2.1-2.4z" />
+      <path d="M17.5 3.5 15 6l3 3 2.5-2.5" />
+    </svg>
+  );
+}
+
 /** Acelerar (dos flechas hacia arriba). */
 export function GasIcon() {
   return (

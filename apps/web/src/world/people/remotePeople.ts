@@ -22,6 +22,7 @@ import { fallFor, FALL_MAX, HIT_AFTER_MS, LIE, LIE_KO, lightReaction, myStrike, 
 import { impact, thud } from "./fight-audio";
 import { loadRagdolls, ragdolls } from "./ragdoll";
 import { createFx, type Lying, type PersonFx } from "./rig";
+import { createStagger, STAGGER_DUR, staggerArms, startStagger, stepStagger, stopStagger } from "./stagger";
 import { PAIR, pairTargets } from "./pair";
 import { mine, remoteFeet, remoteFx } from "./where";
 
@@ -68,6 +69,8 @@ export class RemotePeople {
   private lastY = 0;
   private lastVy = 0;
   private pair: { kind: PairAction; partner: string; t: number; on: boolean } | null = null;
+  /** Su traspié, visto desde aquí (people/stagger.ts): los brazos; los pasos los trae su pose. */
+  private stg = createStagger();
   /** Fuera de combate: en el suelo hasta que reaparece (y cuánto hace que reapareció, para soltarlo). */
   private held = false;
   private heldT = 0;
@@ -103,7 +106,7 @@ export class RemotePeople {
     this.lastX = x;
     this.lastZ = z;
     const now = performance.now();
-    while (this.queue.length && this.queue[0]!.due <= now) this.receive(this.queue.shift()!.h, x, z, yaw);
+    while (this.queue.length && this.queue[0]!.due <= now) this.receive(this.queue.shift()!.h, x, y, z, yaw);
     this.quiet = Math.max(0, this.quiet - dt);
 
     out.x = x;
@@ -136,10 +139,16 @@ export class RemotePeople {
     this.t += dt;
     const rig = this.fx.rig;
     switch (this.phase) {
-      case "react":
+      case "react": {
         out.emote = this.emote;
-        if (this.t >= this.dur) this.end();
+        const o = stepStagger(this.stg, dt);
+        if (o) staggerArms(this.stg, this.fx, out.x, out.y, out.z, out.yaw, rig?.size ?? null, o.arms);
+        if (this.t >= this.dur) {
+          stopStagger(this.stg, this.fx);
+          this.end();
+        }
         break;
+      }
       case "fall":
       case "ground":
       case "roll": {
@@ -237,13 +246,13 @@ export class RemotePeople {
     out.emote = "get_up";
   }
 
-  private receive(h: HitEvent, x: number, z: number, yaw: number) {
+  private receive(h: HitEvent, x: number, y: number, z: number, yaw: number) {
     if (this.phase !== "none" && this.phase !== "react") return;
     this.ko = h.ko;
     this.rolled = false;
     this.t = 0;
     this.pair = null;
-    this.fx.reachL.w = this.fx.reachR.w = 0;
+    stopStagger(this.stg, this.fx);
     // Qué golpe era (su gesto): en la cara o en el cuerpo. Un disparo, en el cuerpo (suena en ShotFx).
     let s: Strike | null = null;
     if (h.move !== "shot") {
@@ -273,9 +282,10 @@ export class RemotePeople {
     }
     const r = lightReaction(h, yaw, head);
     this.phase = "react";
-    this.dur = r.dur;
     this.emote = r.emote;
-    this.startCorr(h.dir[0] * r.push, h.dir[1] * r.push, r.dur, x, z);
+    startStagger(this.stg, h.dir[0], h.dir[1], r.push, yaw, x, y, z, (rig?.size.shoulder ?? 1.38) * 0.95);
+    // Lo que se adelanta a su pose: lo que va a recorrer su traspié (el de su cliente, igual que este).
+    this.startCorr((h.dir[0] * this.stg.room * 3) / STAGGER_DUR, (h.dir[1] * this.stg.room * 3) / STAGGER_DUR, STAGGER_DUR, x, z);
     rig?.flinch(h.dir[0], h.dir[1], h.power, head, s?.twist ?? 0);
   }
 

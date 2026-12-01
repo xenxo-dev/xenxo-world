@@ -10,6 +10,7 @@
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import { CAR, type Drive } from "./car";
+import { clearDamage, createDamage, createHandling, handlingOf, hitCar, type Damage } from "./damage";
 
 type R = typeof RAPIER;
 
@@ -127,6 +128,37 @@ export const SOLID_GROUPS = (0x0001 << 16) | 0xffff;
 const CHASSIS_GROUPS = (0x0004 << 16) | 0xffff;
 const RIVAL_GROUPS = (0x0002 << 16) | 0x0004;
 const WHEEL_GROUPS = (0xffff << 16) | 0x0001;
+/** Las ruedas que se sueltan (8) solo chocan con lo sólido del lugar. */
+const LOOSE_GROUPS = (0x0008 << 16) | 0x0001;
+
+/**
+ * Golpes (damage.ts): Rapier avisa de cada contacto de la carrocería que empuja más de `FORCE_MIN` N
+ * (en un paso de 1/60 s, el coche pierde 0,3 m/s). Lo de cada cosa con la que choca se suma mientras
+ * dura el contacto, hasta `TOUCH_STEPS` pasos seguidos: un golpe se resuelve en uno o dos pasos, y
+ * apoyarse en un quitamiedos (el looping lo hace a propósito) es poca cosa por paso y nunca abolla.
+ */
+const FORCE_MIN = 25000;
+const TOUCH_STEPS = 4;
+const TOUCHES = 6;
+/** Rozando algo a más de esto (m/s), saltan chispas. */
+const SCRAPE_SPEED = 4;
+/** Lo que se apunta como mucho en cada `update` para los efectos: golpes y puntos con chispas. */
+const FX_HITS = 4;
+const FX_SPARKS = 8;
+/**
+ * Una rueda que se ha soltado (GTA VI: queda el buje en el eje): el coche se apoya en el buje
+ * (`HUB_R` m de radio, agarra `HUB_GRIP` de lo normal) y esa esquina, arrastrando, frena al coche
+ * (m/s² con todo su peso) y echa chispas; la rueda sale rodando sola y desaparece a los `LOOSE_S` s.
+ * (Sin nada en esa esquina, el coche quedaba tan ladeado que los rayos de las otras ruedas lo
+ * acababan volcando.)
+ */
+const HUB_R = 0.13;
+const HUB_GRIP = 0.25;
+const CORNER_DRAG = 1.2;
+const LOOSE_S = 12;
+/** Frenos: calor que coge cada disco (por impulso de freno y m/s) y lo que se enfría por paso. */
+const HEAT_GAIN = 5.5e-4;
+const HEAT_COOL = Math.exp(-(1 / 60) / 5);
 
 interface Proxy {
   key: string;
@@ -186,6 +218,44 @@ const PERSON_MASS = 80;
 const PERSON_R = 0.3;
 const HIT_COOLDOWN = 2;
 
+/**
+ * Lo que ha pasado en el último `update`, para los efectos y el sonido (se vacía en cada uno):
+ * golpes con daño (`hit`: por cada uno, x, y, z en el lugar, m/s perdidos y los bits de lo que se ha
+ * roto), chispas (`spark`: x, y, z y fuerza de 0 a 1) y la rueda que se acaba de soltar.
+ */
+export interface CarFx {
+  hits: number;
+  hit: Float32Array;
+  sparks: number;
+  spark: Float32Array;
+  lost: number;
+}
+
+/** Lo de cada cosa con la que la carrocería está chocando (ver `FORCE_MIN`). */
+interface Touch {
+  /** Su colisionador (−1: hueco libre). */
+  other: number;
+  /** Lo perdido (m/s) y dónde (en ejes del coche, sumado con el peso de cada paso). */
+  dv: number;
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  steps: number;
+  seen: boolean;
+  /** El último punto del contacto, en el lugar. */
+  wx: number;
+  wy: number;
+  wz: number;
+}
+
+/** Una rueda suelta, rodando por ahí (su sólido y los segundos que lleva). */
+interface Loose {
+  body: InstanceType<R["RigidBody"]> | null;
+  age: number;
+  left: boolean;
+}
+
 export interface CarState {
   x: number;
   y: number;
@@ -205,10 +275,25 @@ export interface CarState {
   contacts: number;
   slip: number;
   impact: number;
+  /**
+   * Por rueda: cuánto derrapa (0–1: marcas en el suelo y humo), dónde pisa (x, y, z en el lugar) y
+   * cuánto calor llevan sus discos (0 frío, 1 al rojo).
+   */
+  skid: Float32Array;
+  ground: Float32Array;
+  heat: Float32Array;
+  /** Las ruedas sueltas: por cada una, x, y, z, su giro (el de la rueda dibujada) y 1/−1 (izquierda/derecha) o 0 si no hay. */
+  loose: Float32Array;
+  /** Velocidad del coche en el lugar (m/s). */
+  vx: number;
+  vy: number;
+  vz: number;
 }
 
 const STEP = 1 / 60;
 const MAX_STEPS = 4;
+/** El giro de la rueda dibujada respecto al cilindro de Rapier (su eje es Y; el de la rueda, X). */
+const WHEEL_TURN = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
 /** De vuelta a la pista (`CarSim.carry`): m/s hacia arriba, de lado y al posarse, y cuánto pasa por encima (m). */
 const CARRY_UP = 26;
 const CARRY_ACROSS = 30;
@@ -374,7 +459,22 @@ export class CarSim {
   readonly state: CarState = {
     x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, speed: 0, steer: 0,
     wheelY: new Float32Array(4), wheelSpin: new Float32Array(4), contacts: 0, slip: 0, impact: 0,
+    skid: new Float32Array(4), ground: new Float32Array(12), heat: new Float32Array(4), loose: new Float32Array(32), vx: 0, vy: 0, vz: 0,
   };
+  /** El daño del coche (damage.ts) y cómo va con él. */
+  readonly damage: Damage = createDamage();
+  private handling = createHandling();
+  readonly fx: CarFx = { hits: 0, hit: new Float32Array(FX_HITS * 5), sparks: 0, spark: new Float32Array(FX_SPARKS * 4), lost: -1 };
+  private events: InstanceType<R["EventQueue"]>;
+  /** Los colisionadores de la carrocería (para saber qué golpes son del coche). */
+  private hullH = -1;
+  private cabinH = -1;
+  private touches: Touch[] = Array.from({ length: TOUCHES }, () => ({ other: -1, dv: 0, x: 0, y: 0, z: 0, w: 0, steps: 0, seen: false, wx: 0, wy: 0, wz: 0 }));
+  private loose: Loose[] = Array.from({ length: 4 }, () => ({ body: null, age: 0, left: true }));
+  /** Lo que se pide a cada rueda en el paso (para el calor de los discos y el humo). */
+  private brakeNow = new Float32Array(4);
+  private throttleNow = 0;
+  private heat = new Float32Array(4);
   /**
    * Lo llevan de vuelta a la pista (`carry`): a dónde y mirando hacia dónde. Mientras dura no hay
    * física: el coche sube, cruza y baja a su ritmo, sin chocar con nada.
@@ -397,6 +497,7 @@ export class CarSim {
     this.world = new R.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = STEP;
     this.statics = new StaticWorld(R, this.world, source);
+    this.events = new R.EventQueue(true);
   }
 
   /** Lo sólido del lugar (StaticWorld): se rehace solo si ha cambiado. */
@@ -442,6 +543,10 @@ export class CarSim {
     });
     this.chassis = body;
     this.vehicle = v;
+    // Un coche nuevo: sin daño, frío y sin golpes a medias.
+    this.repair();
+    this.heat.fill(0);
+    for (const t of this.touches) t.other = -1;
     this.stale = true;
     this.acc = 0;
     this.steerNow = 0;
@@ -488,9 +593,11 @@ export class CarSim {
       hull.push(w, CAR.hull.sill + 0.06 + rd, tail + rd, w, CAR.hull.sill + rd, rearZ, w, CAR.hull.sill + rd, frontZ, w, CAR.hull.sill + 0.08 + rd, nose - rd);
       hull.push(w, CAR.hull.top - rd, tail + rd, w, CAR.hull.top - rd, nose - rd);
     }
+    // Que avise de los golpes (el daño, damage.ts; ver FORCE_MIN).
+    const felt = (d: InstanceType<R["ColliderDesc"]>) => d.setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(FORCE_MIN);
     const tub = R.ColliderDesc.roundConvexHull(new Float32Array(hull), rd);
-    if (tub) this.world.createCollider(skin(tub), body);
-    this.world.createCollider(skin(R.ColliderDesc.roundCuboid(0.72 - rd, 0.2 - rd, 1.0 - rd, rd).setTranslation(0, 0.92, -0.15)), body);
+    this.hullH = tub ? this.world.createCollider(felt(skin(tub)), body).handle : -1;
+    this.cabinH = this.world.createCollider(felt(skin(R.ColliderDesc.roundCuboid(0.72 - rd, 0.2 - rd, 1.0 - rd, rd).setTranslation(0, 0.92, -0.15))), body).handle;
   }
 
   /**
@@ -817,6 +924,31 @@ export class CarSim {
     if (this.chassis) this.world.removeRigidBody(this.chassis);
     this.vehicle = null;
     this.chassis = null;
+    for (const l of this.loose) this.dropLoose(l);
+  }
+
+  /**
+   * Un golpe de `dv` m/s en (x, y, z), en ejes del coche (como los de verdad, que salen de los
+   * contactos de Rapier): para las pruebas y para lo que golpee al coche sin ser un sólido.
+   */
+  hit(x: number, y: number, z: number, dv: number) {
+    const body = this.chassis;
+    if (!body) return;
+    const t = body.translation(), p = rotate(body.rotation(), x, y, z);
+    this.blow(x, y, z, dv, t.x + p.x, t.y + p.y, t.z + p.z);
+  }
+
+  /** Arreglado del todo (el coche sigue donde está): sin abolladuras, con sus cuatro ruedas y el motor bien. */
+  repair() {
+    clearDamage(this.damage);
+    handlingOf(this.damage, this.handling);
+  }
+
+  /** Quita una rueda suelta. */
+  private dropLoose(l: Loose) {
+    if (l.body) this.world.removeRigidBody(l.body);
+    l.body = null;
+    l.age = 0;
   }
 
   get active() {
@@ -827,6 +959,8 @@ export class CarSim {
   update(dt: number, drive: Drive) {
     const body = this.chassis, v = this.vehicle;
     if (!body || !v) return;
+    this.fx.hits = this.fx.sparks = 0;
+    this.fx.lost = -1;
     this.syncStatic();
     if (this.carried) {
       this.carryStep(dt, body);
@@ -862,7 +996,9 @@ export class CarSim {
       // Las ruedas solo pisan lo sólido del lugar (no los coches de los demás, que van y vienen).
       v.updateVehicle(STEP, undefined, WHEEL_GROUPS);
       this.moveOthers(left--, body);
-      this.world.step();
+      this.world.step(this.events);
+      this.collide(body);
+      this.ageLoose();
       const sp = v.currentVehicleSpeed();
       impact = Math.max(impact, Math.abs(this.lastSpeed) - Math.abs(sp));
       this.lastSpeed = sp;
@@ -871,7 +1007,210 @@ export class CarSim {
     }
     if (steps > 0) this.readOthers();
     this.read();
+    this.wheelFx(body, v);
     this.state.impact = impact;
+  }
+
+  /* --- Golpes y daño (damage.ts) --- */
+
+  private _px = 0;
+  private _py = 0;
+  private _pz = 0;
+  private _pn = 0;
+  private onManifold = (m: { numSolverContacts(): number; solverContactPoint(i: number): { x: number; y: number; z: number } }) => {
+    const n = m.numSolverContacts();
+    for (let i = 0; i < n; i++) {
+      const p = m.solverContactPoint(i);
+      this._px += p.x;
+      this._py += p.y;
+      this._pz += p.z;
+      this._pn++;
+    }
+  };
+  private onForce = (e: { collider1(): number; collider2(): number; totalForceMagnitude(): number }) => {
+    const body = this.chassis;
+    if (!body) return;
+    const h1 = e.collider1(), h2 = e.collider2();
+    const a = h1 === this.hullH || h1 === this.cabinH, b = h2 === this.hullH || h2 === this.cabinH;
+    if (a === b) return;
+    const mine = a ? h1 : h2, other = a ? h2 : h1;
+    const dv = (e.totalForceMagnitude() * STEP) / CAR.mass;
+    // Dónde: los puntos de contacto de esa pareja (en el lugar).
+    this._px = this._py = this._pz = this._pn = 0;
+    const cm = this.world.getCollider(mine), co = this.world.getCollider(other);
+    if (!cm || !co) return;
+    this.world.contactPair(cm, co, this.onManifold);
+    if (!this._pn) return;
+    const wx = this._px / this._pn, wy = this._py / this._pn, wz = this._pz / this._pn;
+    // A ejes del coche (el giro, al revés).
+    const t = body.translation(), q = body.rotation();
+    const dx = wx - t.x, dy = wy - t.y, dz = wz - t.z;
+    const ix = -q.x, iy = -q.y, iz = -q.z, iw = q.w;
+    const ux = iw * dx + iy * dz - iz * dy, uy = iw * dy + iz * dx - ix * dz, uz = iw * dz + ix * dy - iy * dx, uw = -ix * dx - iy * dy - iz * dz;
+    const cx = ux * iw + uw * -ix + uy * -iz - uz * -iy;
+    const cy = uy * iw + uw * -iy + uz * -ix - ux * -iz;
+    const cz = uz * iw + uw * -iz + ux * -iy - uy * -ix;
+    let tc: Touch | null = null, free: Touch | null = null;
+    for (const x of this.touches) {
+      if (x.other === other) {
+        tc = x;
+        break;
+      }
+      if (!free && x.other < 0) free = x;
+    }
+    if (!tc) {
+      if (!free) return;
+      tc = free;
+      tc.other = other;
+      tc.dv = tc.x = tc.y = tc.z = tc.w = 0;
+      tc.steps = 0;
+    }
+    tc.seen = true;
+    tc.steps++;
+    tc.dv += dv;
+    tc.x += cx * dv;
+    tc.y += cy * dv;
+    tc.z += cz * dv;
+    tc.w += dv;
+    tc.wx = wx;
+    tc.wy = wy;
+    tc.wz = wz;
+  };
+
+  /** Tras un paso: lo que la carrocería ha chocado (y rozado). */
+  private collide(body: InstanceType<R["RigidBody"]>) {
+    for (const t of this.touches) t.seen = false;
+    this.events.drainContactForceEvents(this.onForce);
+    const lv = body.linvel();
+    const sp = Math.hypot(lv.x, lv.y, lv.z);
+    for (const t of this.touches) {
+      if (t.other < 0) continue;
+      // Rozando deprisa: chispas.
+      if (t.seen && t.steps >= 2 && sp > SCRAPE_SPEED) this.spark(t.wx, t.wy, t.wz, Math.min(1, (sp - SCRAPE_SPEED) / 14));
+      if (t.seen && t.steps < TOUCH_STEPS) continue;
+      // Se ha acabado (o dura demasiado: es apoyarse, no un golpe): cuenta lo sumado.
+      if (t.w > 0) this.blow(t.x / t.w, t.y / t.w, t.z / t.w, t.dv, t.wx, t.wy, t.wz);
+      if (t.seen) {
+        t.dv = t.x = t.y = t.z = t.w = 0;
+        t.steps = 0;
+      } else t.other = -1;
+    }
+  }
+
+  /** Un golpe de `dv` m/s en (x, y, z) (ejes del coche; en el lugar, wx, wy, wz). */
+  private blow(x: number, y: number, z: number, dv: number, wx: number, wy: number, wz: number) {
+    const r = hitCar(this.damage, x, y, z, dv);
+    if (!r) return;
+    handlingOf(this.damage, this.handling);
+    const f = this.fx;
+    if (f.hits < FX_HITS) {
+      const o = f.hits++ * 5;
+      f.hit[o] = wx;
+      f.hit[o + 1] = wy;
+      f.hit[o + 2] = wz;
+      f.hit[o + 3] = dv;
+      f.hit[o + 4] = r.broke;
+    }
+    if (r.lost >= 0) {
+      this.throwWheel(r.lost);
+      f.lost = r.lost;
+    }
+  }
+
+  private spark(x: number, y: number, z: number, k: number) {
+    const f = this.fx;
+    if (f.sparks >= FX_SPARKS) return;
+    const o = f.sparks++ * 4;
+    f.spark[o] = x;
+    f.spark[o + 1] = y;
+    f.spark[o + 2] = z;
+    f.spark[o + 3] = k;
+  }
+
+  /** La rueda `i` se suelta: sale rodando con la velocidad del coche, hacia fuera y algo hacia arriba. */
+  private throwWheel(i: number) {
+    const body = this.chassis;
+    if (!body) return;
+    const R = this.R;
+    const w = CAR.wheels[i]!;
+    const slot = this.loose.find((l) => !l.body) ?? this.loose.reduce((a, b) => (a.age > b.age ? a : b));
+    this.dropLoose(slot);
+    const t = body.translation(), q = body.rotation(), lv = body.linvel();
+    const p = rotate(q, w.x, w.y, w.z);
+    const side = rotate(q, w.left ? 1 : -1, 0, 0);
+    const up = rotate(q, 0, 1, 0);
+    // El cilindro de Rapier va a lo largo de Y: girado para que su eje sea el del coche (X).
+    const qb = mul(q, { x: 0, y: 0, z: -Math.SQRT1_2, w: Math.SQRT1_2 });
+    const rb = this.world.createRigidBody(
+      R.RigidBodyDesc.dynamic()
+        .setTranslation(t.x + p.x + side.x * 0.15, t.y + p.y + side.y * 0.15, t.z + p.z + side.z * 0.15)
+        .setRotation(qb)
+        .setLinvel(lv.x + side.x * 2.6 + up.x * 2, lv.y + side.y * 2.6 + up.y * 2, lv.z + side.z * 2.6 + up.z * 2)
+        .setCcdEnabled(true)
+        .setLinearDamping(0.05)
+        .setAngularDamping(0.15),
+    );
+    this.world.createCollider(R.ColliderDesc.cylinder(0.14, CAR.wheelRadius).setDensity(155).setFriction(0.9).setRestitution(0.3).setCollisionGroups(LOOSE_GROUPS), rb);
+    // Gira como iba (sobre su eje), con algo de bamboleo.
+    const fwd = v3dot(lv, rotate(q, 0, 0, 1));
+    const spin = rotate(q, -fwd / CAR.wheelRadius, 0, 0);
+    rb.setAngvel({ x: spin.x + up.x * 1.5, y: spin.y + up.y * 1.5, z: spin.z + up.z * 1.5 }, true);
+    slot.body = rb;
+    slot.age = 0;
+    slot.left = w.left;
+  }
+
+  /** Las ruedas sueltas se van quedando quietas y, al rato, desaparecen. */
+  private ageLoose() {
+    for (const l of this.loose) {
+      if (!l.body) continue;
+      l.age += STEP;
+      if (l.age > LOOSE_S) this.dropLoose(l);
+    }
+  }
+
+  /** Marcas, humo, calor de los discos y ruedas sueltas: lo que se ve de las ruedas (tras cada `update`). */
+  private wheelFx(body: InstanceType<R["RigidBody"]>, v: NonNullable<CarSim["vehicle"]>) {
+    const s = this.state, h = this.handling;
+    const t = body.translation(), q = body.rotation(), lv = body.linvel(), av = body.angvel();
+    const rx = 1 - 2 * (q.y * q.y + q.z * q.z), ry = 2 * (q.x * q.y + q.w * q.z), rz = 2 * (q.x * q.z - q.w * q.y);
+    const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+    const speed = Math.abs(v.currentVehicleSpeed());
+    for (let i = 0; i < 4; i++) {
+      s.heat[i] = this.heat[i]!;
+      const w = CAR.wheels[i]!;
+      const cp = (h.lost >> i) & 1 ? null : v.wheelIsInContact(i) ? v.wheelContactPoint(i) : null;
+      if (!cp) {
+        s.skid[i] = 0;
+        continue;
+      }
+      s.ground[i * 3] = cp.x;
+      s.ground[i * 3 + 1] = cp.y;
+      s.ground[i * 3 + 2] = cp.z;
+      // La velocidad del coche en ese punto, y hacia dónde apunta la rueda (las de delante, giradas).
+      const ox = cp.x - t.x, oy = cp.y - t.y, oz = cp.z - t.z;
+      const vx = lv.x + av.y * oz - av.z * oy, vy = lv.y + av.z * ox - av.x * oz, vz = lv.z + av.x * oy - av.y * ox;
+      const a = (w.front ? this.steerNow : 0) + h.toe[i]!;
+      const c = Math.cos(a), sn = Math.sin(a);
+      const ax = rx * c - fx * sn, ay = ry * c - fy * sn, az = rz * c - fz * sn;
+      const side = Math.abs(vx * ax + vy * ay + vz * az);
+      let k = Math.max(0, Math.min(1, (side - 2.2) / 5));
+      // Frenando fuerte (o con el freno de mano, las de atrás) también marca.
+      const b = this.brakeNow[i]!;
+      if (b > 0 && speed > 4) k = Math.max(k, Math.min(1, speed / 20) * Math.min(1, b / CAR.brake) * (b >= CAR.handbrake ? 1 : 0.55));
+      // Arrancando a fondo, las de atrás patinan un poco (humo, sin marcas largas).
+      if (!w.front && this.throttleNow > 0.9 && speed < 8 && h.power > 0.5) k = Math.max(k, (1 - speed / 8) * 0.5);
+      s.skid[i] = k;
+    }
+    let o = 0;
+    for (const l of this.loose) {
+      const b = l.body;
+      if (b) {
+        const p = b.translation(), r = mul(b.rotation(), WHEEL_TURN);
+        s.loose.set([p.x, p.y, p.z, r.x, r.y, r.z, r.w, l.left ? 1 : -1], o);
+      } else s.loose[o + 7] = 0;
+      o += 8;
+    }
   }
 
   private controls(drive: Drive, body: InstanceType<R["RigidBody"]>, v: NonNullable<CarSim["vehicle"]>) {
@@ -883,23 +1222,26 @@ export class CarSim {
     const d = want - this.steerNow;
     const stepMax = CAR.steerRate * STEP;
     this.steerNow += Math.max(-stepMax, Math.min(stepMax, d));
-    // Acelerar, frenar o marcha atrás según hacia dónde se va.
+    // Acelerar, frenar o marcha atrás según hacia dónde se va (con el motor como lo haya dejado el daño).
     const t = drive.throttle;
+    const h = this.handling;
     let engine = 0;
     let brake = 0;
     if (t > 0.05) {
       if (fwd < -0.8) brake = CAR.brake * t;
-      else engine = CAR.engineForce * t * Math.max(0, 1 - (fwd / CAR.topSpeed) ** 2);
+      else engine = CAR.engineForce * h.power * t * Math.max(0, 1 - (fwd / (CAR.topSpeed * h.top)) ** 2);
     } else if (t < -0.05) {
       if (fwd > 0.8) brake = CAR.brake * -t;
-      else engine = -CAR.engineForce * 0.7 * -t * Math.max(0, 1 - (fwd / CAR.reverseSpeed) ** 2);
+      else engine = -CAR.engineForce * 0.7 * h.power * -t * Math.max(0, 1 - (fwd / CAR.reverseSpeed) ** 2);
     } else brake = CAR.engineBrake;
+    this.throttleNow = t;
     // ¿En una pared o del revés (el looping)? Muy empinado hacia arriba o hacia abajo, o con el
     // suelo del coche mirando de lado o al cielo, y con ruedas apoyadas (las del paso anterior).
     const q = body.rotation();
     const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
     const ux = 2 * (q.x * q.y - q.w * q.z), upY = 1 - 2 * (q.x * q.x + q.z * q.z), uz = 2 * (q.y * q.z + q.w * q.x);
-    const looping = this.touching >= 2 && (Math.abs(fy) > 0.5 || upY < 0.2);
+    // (Sin una rueda no hay looping que valga: ladeado sobre su esquina, la ayuda lo lanzaba por los aires.)
+    const looping = !this.handling.lost && this.touching >= 2 && (Math.abs(fy) > 0.5 || upY < 0.2);
     // La salida del looping (CAR.loopExitGrip). Empieza pasado lo alto (del revés y con el morro ya
     // hacia abajo) y se acaba al volver al llano. El rumbo de la pista sale del propio looping:
     // bajando, el suelo del coche mira hacia delante (hacia el centro de la vuelta), así que su
@@ -930,15 +1272,23 @@ export class CarSim {
     let touching = 0;
     for (let i = 0; i < 4; i++) {
       const front = CAR.wheels[i]!.front;
+      // Una rueda que se ha soltado: queda el buje, que casi no agarra y ni empuja ni frena.
+      const gone = (h.lost >> i) & 1;
       // En el looping las ruedas casi no agarran de lado: al coche lo llevan los quitamiedos (la
       // pista se va desplazando hacia el otro carril), sin que los neumáticos se empeñen en seguir
       // recto y acabe haciendo un trompo contra ellos.
       v.setWheelSideFrictionStiffness(i, looping || exiting ? CAR.loopSideGrip : 1);
-      v.setWheelSteering(i, front ? this.steerNow : 0);
-      v.setWheelEngineForce(i, front ? 0 : engine);
+      // Torcida (el daño), va algo girada hacia su lado.
+      v.setWheelSteering(i, (front ? this.steerNow : 0) + h.toe[i]!);
+      v.setWheelEngineForce(i, front || gone ? 0 : engine);
       const hand = drive.handbrake && !front;
-      v.setWheelBrake(i, hand ? CAR.handbrake : brake);
-      if (!front) v.setWheelFrictionSlip(i, hand ? CAR.frictionRearHandbrake : CAR.frictionRear);
+      const b = gone ? 0 : hand ? CAR.handbrake : brake;
+      v.setWheelBrake(i, b);
+      this.brakeNow[i] = b;
+      v.setWheelFrictionSlip(i, (front ? CAR.frictionFront : hand ? CAR.frictionRearHandbrake : CAR.frictionRear) * (gone ? HUB_GRIP : h.grip[i]!));
+      v.setWheelRadius(i, gone ? HUB_R : CAR.wheelRadius);
+      // Los discos se calientan frenando deprisa y se enfrían solos.
+      this.heat[i] = Math.min(1.2, this.heat[i]! * HEAT_COOL + b * Math.abs(fwd) * HEAT_GAIN);
       // Topes: cuanto más aplastado va el muelle, más duro (ver CAR.bumpFrom).
       const squeeze = CAR.suspensionRest - (v.wheelSuspensionLength(i) ?? CAR.suspensionRest);
       const over = Math.max(0, Math.min(1, (squeeze - CAR.bumpFrom) / (CAR.suspensionTravel - CAR.bumpFrom)));
@@ -954,6 +1304,36 @@ export class CarSim {
       const f = CAR.drag * sp * sp + CAR.rolling;
       body.addForce({ x: (-lv.x / sp) * f, y: (-lv.y / sp) * f, z: (-lv.z / sp) * f }, true);
     }
+    // Sin una rueda: esa esquina va arrastrando la chapa por el suelo (frena y tira hacia ese lado),
+    // echando chispas.
+    if (h.lost && touching >= 2) {
+      const tr = body.translation(), av = body.angvel();
+      const com = rotate(q, CAR.centerOfMass.x, CAR.centerOfMass.y, CAR.centerOfMass.z);
+      for (let i = 0; i < 4; i++) {
+        if (!((h.lost >> i) & 1)) continue;
+        const w = CAR.wheels[i]!;
+        // A la altura del centro de masas (tirando desde el suelo, con gas, daba vueltas de campana)
+        // y siempre contra lo que se mueve esa esquina (contra la velocidad del coche, si giraba
+        // sobre sí mismo, lo hacía girar cada vez más deprisa).
+        const c = rotate(q, w.x, CAR.centerOfMass.y, w.z);
+        const rx = c.x - com.x, ry = c.y - com.y, rz = c.z - com.z;
+        const vx = lv.x + av.y * rz - av.z * ry, vz = lv.z + av.x * ry - av.y * rx;
+        const vc = Math.hypot(vx, vz);
+        if (vc < 0.05) continue;
+        const f = (CAR.mass * CORNER_DRAG * Math.min(1, vc / 1.5)) / vc;
+        _v3.x = -vx * f;
+        _v3.y = 0;
+        _v3.z = -vz * f;
+        _p.x = tr.x + c.x;
+        _p.y = tr.y + c.y;
+        _p.z = tr.z + c.z;
+        body.addForceAtPoint(_v3, _p, true);
+        if (vc > 1.2) {
+          const g = rotate(q, w.x, 0.1, w.z);
+          this.spark(tr.x + g.x, tr.y + g.y, tr.z + g.z, Math.min(1, vc / 18));
+        }
+      }
+    }
     // Apoyo aerodinámico: hacia el suelo del coche (no hacia abajo del mundo), con ruedas apoyadas.
     if (touching >= 2 && sp > 1) {
       const f = -CAR.downforce * sp * sp;
@@ -963,7 +1343,7 @@ export class CarSim {
     // queda sin velocidad a media vuelta (se caería de espaldas desde lo alto). Es una ayuda de
     // recreativa: quien entra despacio da la vuelta igual, solo que más lento.
     // (Con el coche parado a media subida, basta dar gas; sin gas solo ayuda a quien ya va lanzado.)
-    if (touching >= 2 && !drive.handbrake && t > -0.05 && (fy > 0.5 || upY < 0.2) && (t > 0.3 ? fwd > -1 : fwd > 3) && fwd < CAR.loopHold) {
+    if (!h.lost && touching >= 2 && !drive.handbrake && t > -0.05 && (fy > 0.5 || upY < 0.2) && (t > 0.3 ? fwd > -1 : fwd > 3) && fwd < CAR.loopHold) {
       const f = CAR.mass * CAR.loopPush * Math.min(1, (CAR.loopHold - fwd) / 3);
       body.addForce({ x: fx * f, y: fy * f, z: fz * f }, true);
     }
@@ -1260,12 +1640,32 @@ export class CarSim {
     s.contacts = contacts;
     // Derrape: la velocidad de lado (en el eje X del coche), solo con ruedas en el suelo.
     const lv = body.linvel(), q = body.rotation();
+    s.vx = lv.x;
+    s.vy = lv.y;
+    s.vz = lv.z;
     const rx = 1 - 2 * (q.y * q.y + q.z * q.z), ry = 2 * (q.x * q.y + q.w * q.z), rz = 2 * (q.x * q.z - q.w * q.y);
     s.slip = contacts ? Math.abs(lv.x * rx + lv.y * ry + lv.z * rz) : 0;
   }
 
   dispose() {
     this.despawn();
+    this.events.free();
     this.world.free();
   }
 }
+
+/** `q` aplicado a (x, y, z) (un objeto nuevo: solo fuera de los bucles de cada paso). */
+function rotate(q: { x: number; y: number; z: number; w: number }, x: number, y: number, z: number) {
+  const ix = q.w * x + q.y * z - q.z * y, iy = q.w * y + q.z * x - q.x * z, iz = q.w * z + q.x * y - q.y * x, iw = -q.x * x - q.y * y - q.z * z;
+  return { x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y, y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z, z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x };
+}
+/** a · b (cuaterniones). */
+function mul(a: { x: number; y: number; z: number; w: number }, b: { x: number; y: number; z: number; w: number }) {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  };
+}
+const v3dot = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => a.x * b.x + a.y * b.y + a.z * b.z;

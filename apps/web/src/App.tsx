@@ -6,7 +6,7 @@ import { CONTROL_PX, useControls } from "./controls";
 import { enterFullscreen } from "./fullscreen";
 import { TopTools, ViewTools } from "./hud/CameraTools";
 import { ActionWheel, FightButtons, KnockoutNotice, PairPrompts, PeopleNotice } from "./hud/PeopleHud";
-import { CarButton, CarNotice, CarSpeed } from "./hud/CarTools";
+import { CarButton, CarFixButton, CarNotice, CarSpeed } from "./hud/CarTools";
 import { useDrive } from "./world/vehicle/drive-state";
 import { People } from "./hud/People";
 import { PortalCard, TravelToast } from "./hud/PortalCard";
@@ -289,7 +289,8 @@ export function App() {
             style={touch ? { bottom: `calc(max(1.5rem, env(safe-area-inset-bottom)) + ${CONTROL_PX[controls.size].stick + 16}px)` } : undefined}
           >
             <ViewTools touch={touch} />
-            <div style={touch ? { opacity: controls.opacity } : undefined}>
+            <div className="flex gap-1.5" style={touch ? { opacity: controls.opacity } : undefined}>
+              <CarFixButton touch={touch} />
               <CarButton touch={touch} />
             </div>
             {!driving.on && (

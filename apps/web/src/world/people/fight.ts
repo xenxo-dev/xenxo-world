@@ -11,7 +11,7 @@ import { PART, type FallSpec } from "./rig";
 /**
  * Cada golpe: de qué tipo es para el servidor, cuándo llega (s), cuánto dura, a qué distancia entre
  * cabezas conecta (m), dónde da y si mientras tanto no se anda (patadas y el gancho, que se tira con
- * todo el cuerpo).
+ * todo el cuerpo). `legs`: con una pierna en el aire (las patadas): no se da andando (ver `lungeSpeed`).
  */
 export interface Strike {
   move: FightMove;
@@ -20,6 +20,7 @@ export interface Strike {
   ideal: number;
   head: boolean;
   plant?: boolean;
+  legs?: boolean;
   /** Giro que imprime al que lo recibe (rad/s; los ganchos y la patada circular). */
   twist?: number;
 }
@@ -27,13 +28,30 @@ export const STRIKES: Record<string, Strike> = {
   punch: { move: "punch", impact: 0.17, dur: 0.62, ideal: 0.78, head: true },
   cross: { move: "punch", impact: 0.24, dur: 0.78, ideal: 0.8, head: true, twist: -2 },
   hook: { move: "punch", impact: 0.25, dur: 0.72, ideal: 0.66, head: true, plant: true, twist: 4 },
-  kick: { move: "kick", impact: 0.25, dur: 0.66, ideal: 1.02, head: false, plant: true },
-  roundhouse: { move: "kick", impact: 0.32, dur: 0.78, ideal: 0.98, head: false, plant: true, twist: 6 },
+  kick: { move: "kick", impact: 0.25, dur: 0.66, ideal: 1.02, head: false, plant: true, legs: true },
+  roundhouse: { move: "kick", impact: 0.32, dur: 0.78, ideal: 0.98, head: false, plant: true, legs: true, twist: 6 },
   shove: { move: "shove", impact: 0.27, dur: 0.62, ideal: 0.72, head: false },
   push: { move: "shove", impact: 0.26, dur: 0.58, ideal: 0.7, head: false },
   // La barrida (people/slide.ts): no es un golpe de brazos; esto es para quien la recibe.
   slide: { move: "slide", impact: 0, dur: 0.8, ideal: 0.6, head: false },
 };
+/**
+ * Una patada no se da andando (una pierna en el aire y la otra plantada): si quien la va a recibir
+ * está más lejos que su distancia (más `LUNGE_NEAR`), antes se da el paso que falta (como mucho
+ * `LUNGE_MAX` s, a `LUNGE_SPEED` m/s y frenando al llegar: `LUNGE_EASE`) y después la patada entera,
+ * que llega cuando se ve llegar. Antes se acercaba mientras la armaba: andando, el animador no la
+ * enseñaba y el golpe llegaba igual (a la gente de decorado, caída sin patada).
+ */
+export const LUNGE_MAX = 0.45;
+export const LUNGE_SPEED = 5;
+export const LUNGE_EASE = 0.1;
+export const LUNGE_NEAR = 0.1;
+/** A qué velocidad dar el paso que falta antes del golpe `s` (m/s) a `d` m, llevando `t` s: 0 = ya sale. */
+export function lungeSpeed(s: Strike, d: number, t: number): number {
+  if (!s.legs || t >= LUNGE_MAX || d <= s.ideal + LUNGE_NEAR) return 0;
+  return Math.min(LUNGE_SPEED, (d - s.ideal) / LUNGE_EASE);
+}
+
 /** Los golpes que se dan con los botones (la barrida sale de deslizarse: people/slide.ts). */
 export type StrikeMove = Exclude<FightMove, "slide">;
 /** Combinaciones: cada golpe del mismo tipo seguido saca el siguiente. */
@@ -60,14 +78,17 @@ export function hitSide(dir: [number, number], yaw: number): { back: number; rig
   return { back: -(dir[0] * fx + dir[1] * fz), right: dir[0] * rx + dir[1] * rz };
 }
 
-/** La reacción de un golpe que no tira al suelo: el gesto (en la parte de arriba) y el traspié. */
-export function lightReaction(h: HitEvent, yaw: number, head: boolean): { emote: string; push: number; dur: number } {
+/**
+ * La reacción de un golpe que no tira al suelo: el gesto (en la parte de arriba) y con qué fuerza
+ * empieza el traspié (m/s; los pasos, los brazos y la pared, en people/stagger.ts).
+ */
+export function lightReaction(h: HitEvent, yaw: number, head: boolean): { emote: string; push: number } {
   const side = hitSide(h.dir, yaw);
   const emote = side.back < -0.45 ? "hit_back" : head ? "hit_head" : "hit_body";
-  // Traspié (m/s al empezar, se apaga en `dur`): poco, como en la vida; algo más en los empujones.
+  // Poco, como en la vida; algo más en los empujones.
   const base: Record<FightStyle, number> = { comic: 2.2, pixel: 2.5, duel: 1.3, shove: 2.4 };
   const push = base[h.style] * (0.5 + h.power) * (h.move === "shove" ? 1.15 : 1);
-  return { emote, push, dur: 0.5 };
+  return { emote, push };
 }
 
 /**
@@ -92,6 +113,7 @@ export function fallFor(h: HitEvent, head: boolean, vx: number, vz: number): Fal
       toneMin: 0.03,
       toneTau: 0.3,
       bounce: 0.05,
+      brace: !h.ko,
     };
   }
   let horiz: number, up: number, tone: number, toneMin: number, toneTau: number, bounce = 0.04;
@@ -163,6 +185,8 @@ export function fallFor(h: HitEvent, head: boolean, vx: number, vz: number): Fal
     toneMin,
     toneTau,
     bounce,
+    // Fuera de combate no se protege: cae como un saco.
+    brace: !h.ko,
   };
 }
 
@@ -187,6 +211,7 @@ export function parkourFallFor(kind: "land" | "crash", dx: number, dz: number, s
       toneMin: 0.03,
       toneTau: 0.3,
       bounce: 0.05,
+      brace: true,
     };
   }
   const run = Math.min(1, Math.hypot(vx, vz) / 4);
@@ -202,6 +227,7 @@ export function parkourFallFor(kind: "land" | "crash", dx: number, dz: number, s
     toneMin: 0.02,
     toneTau: 0.22,
     bounce: 0.03,
+    brace: true,
   };
 }
 
@@ -233,6 +259,7 @@ export function npcFallFor(nx: number, nz: number, speed: number, head: boolean,
       toneMin: 0.04,
       toneTau: 0.35,
       bounce: 0.04,
+      brace: true,
     };
   }
   const v = Math.min(8, speed * 0.7);
@@ -249,6 +276,7 @@ export function npcFallFor(nx: number, nz: number, speed: number, head: boolean,
     toneMin: 0.03,
     toneTau: 0.3,
     bounce: 0.06,
+    brace: true,
   };
 }
 

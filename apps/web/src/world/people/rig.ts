@@ -258,7 +258,7 @@ export const JOINT_LIMITS: [number, Partial<RagdollJoint>][] = [
   [PART.rLowerLeg, { hinge: [1, 0, 0], range: [-3 * DEG, 150 * DEG] }],
 ];
 
-/** Cómo cae: impulsos (N·s) sobre sólidos y el tono con que empieza y se suelta. */
+/** Cómo cae: impulsos (N·s) sobre sólidos, el tono con que empieza y se suelta y si se protege (`RagdollSpec.brace`). */
 export interface FallSpec {
   vel: V3;
   impulses: { part: number; vec: V3; top?: boolean }[];
@@ -266,6 +266,7 @@ export interface FallSpec {
   toneMin: number;
   toneTau: number;
   bounce: number;
+  brace?: boolean;
 }
 
 /** Cómo quedó en el suelo. */
@@ -525,6 +526,7 @@ export class Rig {
       toneTau: f.toneTau,
       bounce: f.bounce,
       friction: 1,
+      brace: f.brace,
     };
     this.doll = sim.spawn(spec);
     this.blend = -1;

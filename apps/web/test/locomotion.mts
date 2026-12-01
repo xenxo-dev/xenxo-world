@@ -12,6 +12,8 @@ import { world } from "../src/net/world-store";
 import { others, solidsVersion } from "../src/world/collision";
 import { BODY_RADIUS, createBody, moveScale, placeBody, requestJump, stepBody, STEP_UP } from "../src/world/locomotion";
 import { cycleStep, Leap, MAX_LEAN, NATURAL, PHASE0, TurnLean } from "../src/world/leap";
+import { createStagger, staggerArms, staggerReach, startStagger, stepStagger } from "../src/world/people/stagger";
+import { createFx } from "../src/world/people/rig";
 import { readFileSync } from "node:fs";
 
 let fails = 0;
@@ -325,6 +327,55 @@ console.log("Saltos y pasos en la animación (world/leap.ts)");
   for (let i = 0; i < 60; i++) spike = Math.max(spike, Math.abs(snap.step(1 / 60, i === 30 ? Math.PI : i > 30 ? Math.PI : 0, RUN, true)));
   check(spike < 0.01, "darse la vuelta de golpe (aparecer, un giro de cámara) no es una curva");
   check(cycleStep(1, 0, { walk: 0 }, dur) === 0 && cycleStep(1, 0, { walk: 1 }, dur) > 0, "parado, el paso no avanza; arrancando, sí (aunque despacio)");
+}
+
+/* --- Traspiés (people/stagger.ts): pasos, brazos y apoyarse en la pared --- */
+// Antes, un golpe flojo deslizaba el cuerpo con los pies quietos (o, el propio, andando hacia delante
+// mientras iba hacia atrás).
+console.log("Traspiés:");
+{
+  // Una pared cuya cara queda a 0,9 m detrás (+Z) de quien está en (50, 0, 0) mirando a −Z.
+  scene([[50, 1.5, 1.0, 3, 1.5, 0.1]]);
+  const run = (hz: number, dx: number, dz: number, push: number, yaw: number, x: number, z: number) => {
+    const s = createStagger();
+    startStagger(s, dx, dz, push, yaw, x, 0, z, 1.3);
+    const fx = createFx();
+    let px = x, pz = z, turn = 0, legs = 0, arms = 0, last = 1, mid: { l: number[]; r: number[] } | null = null;
+    let lean: { z: number; palm: number; nz: number; w: number } | null = null;
+    const dt = 1 / hz;
+    for (let i = 0; s.on && i < 2000; i++) {
+      const o = stepStagger(s, dt)!;
+      px += o.vx * dt;
+      pz += o.vz * dt;
+      turn += o.turn;
+      if (Math.abs(o.legs) > 0.05) legs = Math.sign(o.legs);
+      arms = Math.max(arms, o.arms);
+      last = o.arms;
+      staggerArms(s, fx, px, 0, pz, yaw + turn, null, o.arms);
+      if (!mid && s.t >= s.dur * 0.45) mid = { l: [fx.reachL.x - px, fx.reachL.y, fx.reachL.z - pz], r: [fx.reachR.x - px, fx.reachR.y, fx.reachR.z - pz] };
+      const h = s.hand === 0 ? fx.reachL : fx.reachR;
+      if (!lean && s.hand >= 0 && s.t >= s.dur * 0.6) lean = { z: h.z, palm: h.palm, nz: h.nz, w: h.w };
+    }
+    return { s, fx, moved: Math.hypot(px - x, pz - z), along: (px - x) * dx + (pz - z) * dz, turn, legs, arms, last, mid: mid!, lean };
+  };
+  // De frente (mira a −Z, le empujan hacia +Z), en campo abierto.
+  const front = run(60, 0, 1, 2.4, 0, 0, 0);
+  check(front.legs < 0 && Math.abs(front.along - staggerReach(2.4)) < 0.01, `de frente: pasos de espaldas, hacia donde le empujan (${r2(front.along)} m)`);
+  check(front.arms > 0.95 && front.last < 0.05, "de frente: abre los brazos para no caerse y al acabar los recoge");
+  check(front.mid.l[0]! < -0.3 && front.mid.r[0]! > 0.3 && front.mid.l[1]! > 1.1 && front.mid.r[1]! > 1.1, "de frente: los brazos, abiertos a cada lado y a la altura de los hombros");
+  const behind = run(60, 0, -1, 2.4, 0, 10, 0);
+  check(behind.legs > 0 && behind.along > 0.5, "por detrás: pasos hacia delante");
+  const side = run(60, 1, 0, 2.4, 0, 20, 0);
+  check(Math.abs(side.turn) > 0.3 && side.legs < 0 && side.along > 0.5, `de lado: gira hacia el empujón (${Math.round(side.turn * 57.3)}°) y da los pasos de espaldas`);
+  for (const hz of [24, 144]) {
+    const r = run(hz, 0, 1, 2.4, 0, 30, 0);
+    check(Math.abs(r.moved - front.moved) < 0.005 && Math.abs(r.turn - front.turn) < 1e-6, `a ${hz} Hz, lo mismo que a 60 (${r2(r.moved)} m)`);
+  }
+  // Con la pared detrás: se para antes y se apoya en ella con una mano, con la palma contra ella.
+  const wall = run(60, 0, 1, 3, 0, 50, 0);
+  const hand = wall.lean;
+  check(wall.along < 0.9 - BODY_RADIUS - 0.2 && wall.s.hand >= 0, `con una pared detrás: se para antes (${r2(wall.along)} m de 0,9) y se apoya con una mano`);
+  check(!!hand && Math.abs(hand.z - 0.88) < 0.03 && hand.palm === 1 && hand.nz > 0.9 && hand.w > 0.3, `la palma, contra la pared y mirándola (z ${hand ? r2(hand.z) : "?"}, peso ${hand ? r2(hand.w) : "?"}; la cara, en 0,9)`);
 }
 
 console.log(fails ? `\n${fails} fallo(s)` : "\na pie: todo bien");

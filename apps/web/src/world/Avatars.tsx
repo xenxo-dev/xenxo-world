@@ -22,6 +22,12 @@ import { HANG_CLIMB_S, HANG_DROP, HANG_IN, HANG_OFF } from "./parkour/moves";
 import { hangLift, ledgeHandsAt, onTopAt } from "./parkour/ledge";
 import { presetFor } from "./presets";
 import { applyCarPose, CarModel, createCarHandle, createCarPose } from "./vehicle/CarModel";
+import { fromWire } from "./vehicle/damage";
+import { createEmitter, emitDamage, emitRemote } from "./vehicle/car-fx-emit";
+import { forgetTracks } from "./vehicle/car-fx";
+
+/** Hasta dónde se ve lo que suelta el coche de otro (m). */
+const CAR_FX_FAR = 70;
 import { aimHands } from "./people/arms";
 import { HeldWeapon } from "./people/HeldWeapon";
 import { isWeaponId } from "@xenxo/protocol";
@@ -237,6 +243,9 @@ function RemoteAvatar({ sessionId, name, avatar, paint }: { sessionId: string; n
   const car = useRef(createCarPose()).current;
   const carHandle = useRef(createCarHandle()).current;
   const [hasCar, setHasCar] = useState(false);
+  /** Lo que suelta su coche (vehicle/car-fx-emit.ts); sus marcas a medias se olvidan al irse. */
+  const carFx = useRef(createEmitter(sessionId));
+  useEffect(() => () => forgetTracks(sessionId), [sessionId]);
   const tilt = useRef(0);
   /** Parkour: inclinado de lado (correr por la pared) y hacia atrás (subir por ella), suavizado. */
   const pkTilt = useRef({ lean: 0, pitch: 0 }).current;
@@ -280,7 +289,7 @@ function RemoteAvatar({ sessionId, name, avatar, paint }: { sessionId: string; n
     };
   }, [motion]);
 
-  useFrame((_, dt) => {
+  useFrame(({ camera }, dt) => {
     const buf = world.poseBuffers.get(sessionId);
     if (!buf || buf.length === 0 || !body.current) return;
     const rt = world.playTime(sessionId);
@@ -348,6 +357,8 @@ function RemoteAvatar({ sessionId, name, avatar, paint }: { sessionId: string; n
     if (c1) {
       const was = _cp.copy(car.p);
       const latest = buf[buf.length - 1]!;
+      // Su daño viaja con su coche (§7 «Vehículos»): el de su última pose.
+      fromWire(latest.car_damage, car.damage);
       if (latest.vehicle === "car" && latest.car && carNow.frame(buf, world.serverNow(), dt)) {
         car.p.set(carNow.x, carNow.y, carNow.z);
         car.q.set(carNow.qx, carNow.qy, carNow.qz, carNow.qw);
@@ -384,6 +395,11 @@ function RemoteAvatar({ sessionId, name, avatar, paint }: { sessionId: string; n
       rival.current = false;
     }
     applyCarPose(carHandle, car);
+    // Lo que suelta su coche (marcas, humo, chispas, cristales), si se ve y está cerca de la cámara.
+    if (car.visible && camera.position.distanceToSquared(car.p) < CAR_FX_FAR * CAR_FX_FAR) {
+      const v = emitRemote(carFx.current, dt, car.p, car.q, performance.now() / 1000);
+      emitDamage(carFx.current, dt, car.p, car.q, v.vx, 0, v.vz, car.damage, true);
+    } else carFx.current.has = false;
     const driving = s1.vehicle === "car" && !!c1;
     // Pies bajo la cabeza; el cuerpo solo sigue el giro horizontal. Está en el aire si los pies
     // quedan por encima de lo que pisa (el suelo o una caja: se puede estar de pie en un banco).

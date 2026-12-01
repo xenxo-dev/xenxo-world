@@ -40,6 +40,7 @@ import { LootChests } from "./LootChests";
 import { TagGames } from "./TagGames";
 import { VRTeleport } from "./xr/VRTeleport";
 import { HouseRival } from "./vehicle/Ghost";
+import { CarFx } from "./vehicle/CarFx";
 import skyDay from "./sky-day.json";
 import { splashActive, splashDone, splashProgress } from "../splash";
 
@@ -811,6 +812,8 @@ function Scene({ active, fixedDpr }: { active: boolean; fixedDpr: boolean }) {
           <HouseRival />
         </Suspense>
       )}
+      {/* Lo que sueltan los coches: humo, chispas, cristales y marcas (montado con el lugar: así se compila con él). */}
+      {cars && !g.inXR && <CarFx />}
       {!inNexo && <PeopleFx />}
       {!inNexo && !inPlaza && <ShotFx />}
       {g.inXR && <VRTeleport />}

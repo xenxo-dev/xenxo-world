@@ -31,10 +31,11 @@ import { knockBusy } from "../knock";
 import { BODY_RADIUS, placeBody, STEP_UP, type Body } from "../locomotion";
 import type { Motion } from "../motion";
 import { impact, thud, whoosh } from "./fight-audio";
-import { COMBO, COMBO_RESET, fallFor, FALL_MAX, HIT_AFTER_MS, LIE, LIE_KO, lightReaction, myStrike, parkourFallFor, RISE, STRIKES, strikeOf, type Strike, type StrikeMove } from "./fight";
+import { COMBO, COMBO_RESET, fallFor, FALL_MAX, HIT_AFTER_MS, LIE, LIE_KO, lightReaction, lungeSpeed, myStrike, parkourFallFor, RISE, STRIKES, strikeOf, type Strike, type StrikeMove } from "./fight";
 import { loadRagdolls, ragdolls } from "./ragdoll";
 import { PAIR, pairGap, pairLeave, pairStep, pairTargets } from "./pair";
 import { BODY, createFx, type Lying } from "./rig";
+import { createStagger, STAGGER_DUR, staggerArms, startStagger, stepStagger, stopStagger } from "./stagger";
 
 type Phase = "none" | "react" | "fall" | "ground" | "roll" | "rise" | "clipfall" | "cliprise" | "pair";
 
@@ -66,6 +67,8 @@ const me = {
   hit: null as HitEvent | null,
   /** Lo que ven los demás al empezar una caída del parkour (pk_fall, pk_crash): luego, hit_down. */
   fallEmote: "",
+  /** El traspié de un golpe flojo (people/stagger.ts). */
+  stg: createStagger(),
 };
 /** Una caída del parkour que empieza en el próximo frame (world/parkour: Player la pasa aquí). */
 const pkFall = { kind: "" as "" | "land" | "crash", x: 0, z: 0, v: 0 };
@@ -81,7 +84,11 @@ export function parkourFall(kind: "land" | "crash", x: number, z: number, v: num
   pkFall.v = v;
 }
 /** El golpe que estás dando. */
-const strike = { name: "", def: null as Strike | null, t: 0, target: "", npc: -1, sent: false };
+/**
+ * El golpe en curso. `go`: ya ha salido (una patada espera al paso que le falta: fight.ts →
+ * `lungeSpeed`); `lunge`: lo que lleva acercándose.
+ */
+const strike = { name: "", def: null as Strike | null, t: 0, target: "", npc: -1, sent: false, go: true, lunge: 0 };
 const combo = { move: "" as StrikeMove | "", i: 0, last: -1e9 };
 const queue: { h: HitEvent; due: number }[] = [];
 let pendingPair: PairEvent | null = null;
@@ -139,6 +146,7 @@ export function resetPeople(motion: Motion) {
   strike.def = null;
   queue.length = 0;
   pendingPair = null;
+  me.stg.on = false;
   selfFx.look.w = selfFx.reachL.w = selfFx.reachR.w = 0;
   motion.emote = null;
   me.fallEmote = "";
@@ -189,8 +197,8 @@ function npcAhead(x: number, y: number, z: number, yaw: number, reach: number, c
 }
 
 /**
- * Empieza un golpe (Q, E, R o el HUD). El gesto sale siempre que el modo pelea lo permita; a quién
- * le llega se decide al llegar el puño.
+ * Empieza un golpe (Q, E, R o el HUD). El gesto sale siempre que el modo pelea lo permita (una
+ * patada, tras el paso que le falte: `strikeFrame`); a quién le llega se decide al llegar el puño.
  */
 export function startStrike(move: StrikeMove, c: PeopleCtx) {
   if ((me.phase !== "none" && me.phase !== "pair") || !canAttack(move)) return;
@@ -208,20 +216,54 @@ export function startStrike(move: StrikeMove, c: PeopleCtx) {
   strike.sent = false;
   strike.target = target?.id ?? "";
   strike.npc = target ? -1 : npcAhead(c.body.x, c.body.y, c.body.z, c.bodyYaw.current, FIGHT_REACH[move] + 0.4, 0.35);
-  c.motion.emote = name;
+  strike.lunge = 0;
+  strike.go = lungeSpeed(def, aim() ? Math.hypot(_o.x - c.body.x, _o.z - c.body.z) : 0, 0) === 0;
   myStrike.name = name;
-  whoosh(c.body.x, c.body.z, move === "kick");
+  if (strike.go) go(c);
+}
+
+/** El golpe sale: el gesto y su silbido. */
+function go(c: PeopleCtx) {
+  strike.go = true;
+  c.motion.emote = strike.name;
+  whoosh(c.body.x, c.body.z, strike.def!.move === "kick");
+}
+
+/** La posición de a quien va el golpe, en `_o` (false si ya no está). */
+function aim(): boolean {
+  if (strike.target && where(strike.target, _o)) return true;
+  if (strike.npc >= 0 && strike.npc < crowd.count) {
+    crowd.at(strike.npc, _n);
+    _o.set(_n.x, _n.y, _n.z);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Lo que devuelve cada frame: `lock` (no hacer caso al joystick), la velocidad que quiere (`wantX/Z`),
+ * si ya ha colocado al personaje (`drawn`: en el suelo; Player no lo toca) y, si no es NaN, hacia
+ * dónde dan los pasos (`legs`: en un traspié, negativa si son de espaldas; el animador la necesita
+ * con su signo, y lo que mide Player del cuerpo no lo tiene).
+ */
+export interface PeopleOut {
+  lock: boolean;
+  wantX: number;
+  wantZ: number;
+  drawn: boolean;
+  legs: number;
 }
 
 /**
  * Un frame. Devuelve `lock` (no hacer caso al joystick), la velocidad que quiere (`wantX/Z`) y si
  * ya ha colocado al personaje (`drawn`: en el suelo; Player no lo toca).
  */
-export function peopleFrame(dt: number, c: PeopleCtx, out: { lock: boolean; wantX: number; wantZ: number; drawn: boolean }) {
+export function peopleFrame(dt: number, c: PeopleCtx, out: PeopleOut) {
   out.lock = false;
   out.wantX = 0;
   out.wantZ = 0;
   out.drawn = false;
+  out.legs = NaN;
   const { body, motion } = c;
   // Con frames muy largos, el tiempo va al paso de la física (que no avanza más de 0,1 s por frame).
   dt = Math.min(dt, 0.1);
@@ -262,9 +304,15 @@ export function peopleFrame(dt: number, c: PeopleCtx, out: { lock: boolean; want
 
   switch (me.phase) {
     case "react": {
-      const k = Math.max(0, 1 - me.t / me.dur);
-      out.wantX = me.vx * k * k;
-      out.wantZ = me.vz * k * k;
+      // El traspié (people/stagger.ts): los pasos hacia donde le empujan, el giro y los brazos.
+      const o = stepStagger(me.stg, dt);
+      if (o) {
+        out.wantX = o.vx;
+        out.wantZ = o.vz;
+        out.legs = o.legs;
+        c.bodyYaw.current += o.turn;
+        staggerArms(me.stg, selfFx, body.x, body.y, body.z, c.bodyYaw.current, selfFx.rig?.size ?? null, o.arms);
+      }
       if (me.t >= me.dur) end(motion);
       break;
     }
@@ -429,9 +477,9 @@ function startParkourFall(c: PeopleCtx) {
 function receive(h: HitEvent, c: PeopleCtx) {
   const { body, motion } = c;
   if (me.phase === "fall" || me.phase === "ground" || me.phase === "roll" || me.phase === "rise" || me.phase === "clipfall" || me.phase === "cliprise") return;
-  // Un golpe recibido corta el tuyo y la pareja.
+  // Un golpe recibido corta el tuyo, la pareja y el traspié de antes.
   strike.def = null;
-  selfFx.reachL.w = selfFx.reachR.w = 0;
+  stopStagger(me.stg, selfFx);
   me.hit = h;
   me.ko = h.ko;
   me.t = 0;
@@ -465,9 +513,8 @@ function receive(h: HitEvent, c: PeopleCtx) {
   }
   const r = lightReaction(h, c.bodyYaw.current, head);
   me.phase = "react";
-  me.dur = r.dur;
-  me.vx = h.dir[0] * r.push;
-  me.vz = h.dir[1] * r.push;
+  me.dur = STAGGER_DUR;
+  startStagger(me.stg, h.dir[0], h.dir[1], r.push, c.bodyYaw.current, body.x, body.y, body.z, (rig?.size.shoulder ?? 1.38) * 0.95);
   motion.emote = r.emote;
   rig?.flinch(h.dir[0], h.dir[1], h.power, head, s?.twist ?? 0);
 }
@@ -519,35 +566,44 @@ function end(motion: Motion) {
   me.t = 0;
   me.fallEmote = "";
   motion.emote = null;
-  selfFx.reachL.w = selfFx.reachR.w = 0;
+  stopStagger(me.stg, selfFx);
 }
 
 /** El golpe que das: girarse, acercarse, y cuando llega el puño, mandarlo. */
 function strikeFrame(dt: number, c: PeopleCtx, out: { lock: boolean; wantX: number; wantZ: number; drawn: boolean }) {
   const s = strike.def!;
   const { body, motion } = c;
+  if (!strike.go) {
+    // La patada espera: primero el paso que falta (de cara a quien la va a recibir).
+    strike.lunge += dt;
+    out.lock = true;
+    motion.emote = null;
+    const d = aim() ? Math.hypot(_o.x - body.x, _o.z - body.z) : 0;
+    const v = lungeSpeed(s, d, strike.lunge);
+    if (v > 0) {
+      const dx = _o.x - body.x, dz = _o.z - body.z;
+      out.wantX = (dx / d) * v;
+      out.wantZ = (dz / d) * v;
+      turnTo(c, dx, dz, dt);
+      selfFx.look.x = _o.x;
+      selfFx.look.y = _o.y + 1.5;
+      selfFx.look.z = _o.z;
+      selfFx.look.w = 1;
+      return;
+    }
+    go(c);
+  }
   strike.t += dt;
   motion.emote = strike.name;
-  let has = false;
-  if (strike.target && where(strike.target, _o)) has = true;
-  else if (strike.npc >= 0 && strike.npc < crowd.count) {
-    crowd.at(strike.npc, _n);
-    _o.set(_n.x, _n.y, _n.z);
-    has = true;
-  }
+  const has = aim();
   const windup = strike.t < s.impact;
   if (has) {
     const dx = _o.x - body.x, dz = _o.z - body.z;
     const d = Math.hypot(dx, dz);
     // Girarse hacia el objetivo antes de que llegue el golpe.
-    if (strike.t < s.impact + 0.05 && d > 0.05) {
-      const want = Math.atan2(-dx, -dz);
-      let diff = want - c.bodyYaw.current;
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      c.bodyYaw.current += THREE.MathUtils.clamp(diff, -dt * 16, dt * 16);
-    }
-    // El paso que falta para llegar (sin pasarse de su alcance).
-    if (windup && d > s.ideal + 0.04) {
+    if (strike.t < s.impact + 0.05) turnTo(c, dx, dz, dt);
+    // El paso que falta para llegar (sin pasarse de su alcance). Las patadas ya lo han dado antes.
+    if (windup && d > s.ideal + 0.04 && !s.legs) {
       const v = Math.min(4.5, (d - s.ideal) / Math.max(0.06, s.impact - strike.t));
       out.wantX = (dx / d) * v;
       out.wantZ = (dz / d) * v;
@@ -569,6 +625,14 @@ function strikeFrame(dt: number, c: PeopleCtx, out: { lock: boolean; wantX: numb
     strike.def = null;
     if (motion.emote === strike.name) motion.emote = null;
   }
+}
+
+/** Girarse hacia (dx, dz), a su ritmo. */
+function turnTo(c: PeopleCtx, dx: number, dz: number, dt: number) {
+  if (Math.hypot(dx, dz) <= 0.05) return;
+  let diff = Math.atan2(-dx, -dz) - c.bodyYaw.current;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  c.bodyYaw.current += THREE.MathUtils.clamp(diff, -dt * 16, dt * 16);
 }
 
 /** En modo pelea se mira a quien tengas cerca en modo pelea; si no, a nada en especial. */

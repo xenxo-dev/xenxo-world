@@ -10,6 +10,10 @@
  *
  * En la parrilla de una carrera de salida conjunta, durante la cuenta atrás, el coche va solo a su
  * cajón y espera con el freno echado (se puede dar gas: suena, pero no arranca hasta la salida).
+ *
+ * Se abolla y se rompe (damage.ts, como en GTA VI: el daño cambia cómo va): con la tecla R (o el
+ * HUD), parado, se arregla en un par de segundos; al entrar en la parrilla y cuando la grúa lo
+ * devuelve a la pista, como nuevo. Suelta humo, chispas, cristales y marcas (car-fx-emit.ts).
  */
 import * as THREE from "three";
 import { world } from "../../net/world-store";
@@ -20,7 +24,10 @@ import { input } from "../input";
 import { CAR, driverRoot } from "./car";
 import { driverFx, driverLean, releaseDriver } from "./driver";
 import { createCarPose } from "./CarModel";
-import { carSound, carSoundStop } from "./audio";
+import { carSound, carSoundStop, fixSound, glassSound } from "./audio";
+import { copyDamage, ENGINE_DEAD, isDamaged, toWire, WHEEL_LOST, type Damage } from "./damage";
+import { createEmitter, emitDamage, emitOwn } from "./car-fx-emit";
+import { forgetTracks } from "./car-fx";
 import { activity } from "../../net/activity-store";
 import { drive, driveNotice, emitDrive, gridSpot, SEATED, setPhase, type Phase } from "./drive-state";
 import type { StaticSource } from "./physics";
@@ -43,6 +50,27 @@ const GRID_DT = 0.5;
 let sinceRescue = 0;
 /** Al subir: desde esta parte del paso ya está en su asiento, con la pose de conducir. */
 const IN_SEATED = 0.6;
+/** Arreglar el coche: parado (m/s como mucho) y lo que tarda (s). */
+const FIX_SPEED = 3;
+const FIX_S = 2.2;
+let fixLeft = 0;
+/** En el frame anterior esperaba en la parrilla (al entrar en ella, el coche, como nuevo). */
+let wasHold = false;
+/** Lo que suelta el coche propio (humo, chispas, marcas). */
+const ownFx = createEmitter("yo");
+
+/** 2 averiado (sin motor o sin una rueda), 1 tocado, 0 como nuevo. */
+function hurtOf(d: Damage): 0 | 1 | 2 {
+  if (d.engine >= ENGINE_DEAD) return 2;
+  for (let i = 0; i < 4; i++) if (d.wheel[i]! >= WHEEL_LOST) return 2;
+  return isDamaged(d) ? 1 : 0;
+}
+function setHurt(h: 0 | 1 | 2) {
+  if (h === drive.hurt) return;
+  if (h === 2) driveNotice("car.broken");
+  drive.hurt = h;
+  emitDrive();
+}
 
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
@@ -128,6 +156,9 @@ async function summon(x: number, y: number, z: number, look: number) {
     void loadRagdolls();
     const gy = groundHeight(at[0], at[1], 0.6, y + 0.6);
     drive.sim.spawn(at[0], gy + CAR.wheelRadius - CAR.wheels[0]!.y + 0.02, at[1], at[2]);
+    fixLeft = 0;
+    drive.fixing = false;
+    setHurt(0);
     // Unos pasos de física para que se asiente en sus muelles antes de verlo.
     for (let i = 0; i < 40; i++) drive.sim.update(1 / 60, { throttle: 0, steer: 0, handbrake: true });
     readSim();
@@ -150,6 +181,8 @@ function readSim() {
   carPose.steer = s.steer;
   carPose.spin = s.wheelSpin[2]!;
   carPose.wheelY = s.wheelY;
+  copyDamage(drive.sim!.damage, carPose.damage);
+  carPose.heat.set(s.heat);
 }
 
 /** La puerta que se usa: la del lado del personaje (la izquierda si da igual) y con sitio para salir. */
@@ -196,6 +229,10 @@ export function dropCar() {
   carSoundStop();
   carPose.visible = false;
   parkBox(false);
+  fixLeft = 0;
+  drive.fixing = false;
+  drive.hurt = 0;
+  forgetTracks("yo");
   setPhase("none");
 }
 
@@ -248,6 +285,8 @@ const smooth = (a: number, b: number, x: number) => {
  */
 export function carFrame(dt: number, ctx: SeqCtx): "free" | "walking" | "seated" | "drive" {
   const ph = drive.phase;
+  // La R solo arregla al volante (andando es el empujón del modo pelea).
+  if (ph !== "drive") input.repair = false;
   if (ph === "none") return "free";
   // Cuánto va recostado: lo que mida sentado este avatar (cabe bajo el techo).
   seatLean = driverLean(ctx.motion.fx);
@@ -327,15 +366,42 @@ export function carFrame(dt: number, ctx: SeqCtx): "free" | "walking" | "seated"
     case "stop": {
       const sim = drive.sim!;
       const stopping = ph === "stop";
-      // En la parrilla, hasta la salida: a su cajón y quieto.
+      // En la parrilla, hasta la salida: a su cajón y quieto (y, al entrar, como nuevo).
       const hold = !stopping && activity.gridHold(world.serverNow());
-      const handbrake = stopping || hold || input.brake || input.jump;
+      if (hold && !wasHold) sim.repair();
+      wasHold = hold;
+      // Arreglarlo (R o el HUD): parado, unos segundos con el freno echado.
+      if (input.repair) {
+        input.repair = false;
+        if (!fixLeft && !stopping && isDamaged(sim.damage)) {
+          if (Math.abs(sim.state.speed) > FIX_SPEED) driveNotice("car.stopToFix");
+          else {
+            fixLeft = FIX_S;
+            drive.fixing = true;
+            driveNotice("car.fixing");
+          }
+        }
+      }
+      // Al volante no se pega (sin esto, el golpe se quedaba pendiente hasta bajarse).
+      input.attack = null;
+      const still = stopping || hold || fixLeft > 0;
+      const handbrake = still || input.brake || input.jump;
       input.jump = false;
       input.emote = null;
       // El camino al cajón cuenta el tiempo de verdad (no el paso corto de la física): con muy pocos
       // frames por segundo también llega antes de la salida.
       if (hold && gridSpot.on) sim.slide(gridSpot.x, gridSpot.z, gridSpot.yaw, Math.min(dt, GRID_DT));
-      sim.update(Math.min(dt, 0.1), { throttle: stopping || hold ? 0 : input.move.y, steer: stopping || hold ? 0 : input.move.x, handbrake });
+      sim.update(Math.min(dt, 0.1), { throttle: still ? 0 : input.move.y, steer: still ? 0 : input.move.x, handbrake });
+      if (fixLeft > 0) {
+        fixLeft -= dt;
+        if (fixLeft <= 0) {
+          fixLeft = 0;
+          sim.repair();
+          drive.fixing = false;
+          driveNotice(null);
+          fixSound();
+        }
+      }
       readSim();
       const st = sim.state;
       // En plena carrera por una pista en alto, quien se cae vuelve al último punto que pasó (rescue.ts).
@@ -343,16 +409,29 @@ export function carFrame(dt: number, ctx: SeqCtx): "free" | "walking" | "seated"
       if (raceGates.on && !stopping && !sim.carrying && sinceRescue > RESCUE_REST_S && fallen(st.y, raceGates.last, raceGates.next)) {
         const g = raceGates.last;
         sim.carry(g.x, g.y + 0.05, g.z, g.yaw + Math.PI); // (el coche mide su giro desde +Z)
+        // La grúa lo deja como nuevo (de la caída sale hecho polvo).
+        sim.repair();
         sinceRescue = 0;
         activity.notice({ kind: "rescue", at: performance.now() });
       }
-      carSound(st.speed, stopping ? 0 : input.move.y, st.slip, st.impact);
+      // Lo que suelta (humo, chispas, cristales, marcas) y cómo suena.
+      const fx = sim.fx;
+      emitOwn(ownFx, dt, fx, st, carPose.q, st.vx, st.vy, st.vz, performance.now() / 1000);
+      emitDamage(ownFx, dt, carPose.p, carPose.q, st.vx, st.vy, st.vz, carPose.damage, false);
+      let broke = 0, scrape = 0;
+      for (let i = 0; i < fx.hits; i++) broke |= fx.hit[i * 5 + 4]!;
+      for (let i = 0; i < fx.sparks; i++) scrape = Math.max(scrape, fx.spark[i * 4 + 3]!);
+      if (broke) glassSound();
+      carSound(st.speed, stopping ? 0 : input.move.y, st.slip, st.impact, scrape, carPose.damage.engine);
+      setHurt(hurtOf(carPose.damage));
       placeSeated(SEAT.x, SEAT.y, SEAT.z, Math.PI, seatLean);
       motion.speed = 0;
       motion.emote = "drive";
       sit(motion, 1, 1);
       follow(body);
       if (stopping && (Math.abs(st.speed) < 0.8 || t > 5)) {
+        fixLeft = 0;
+        drive.fixing = false;
         carSoundStop();
         parkBox(true);
         // Bajar por el lado que tenga sitio (la izquierda si cabe).
@@ -421,10 +500,12 @@ function turn(ctx: SeqCtx, want: number, rate: number) {
 }
 
 /** Lo que va en POSE: dónde está el coche (si lo hay) y si se va dentro. */
-export function carForPose(): { car?: { p: [number, number, number]; r: [number, number, number, number] }; vehicle?: "car" } {
+export function carForPose(): { car?: { p: [number, number, number]; r: [number, number, number, number] }; vehicle?: "car"; car_damage?: ReturnType<typeof toWire> } {
   if (drive.phase === "none" || !carPose.visible) return {};
   const q = carPose.q;
-  return { car: { p: [carPose.p.x, carPose.p.y, carPose.p.z], r: [q.x, q.y, q.z, q.w] }, ...(SEATED.has(drive.phase) ? { vehicle: "car" as const } : {}) };
+  // Su daño va con el coche (sin daño, nada: los demás lo ven como nuevo).
+  const dmg = toWire(carPose.damage);
+  return { car: { p: [carPose.p.x, carPose.p.y, carPose.p.z], r: [q.x, q.y, q.z, q.w] }, ...(SEATED.has(drive.phase) ? { vehicle: "car" as const } : {}), ...(dmg ? { car_damage: dmg } : {}) };
 }
 
 export function emitCar() {

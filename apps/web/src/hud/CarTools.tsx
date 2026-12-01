@@ -3,7 +3,7 @@ import { t } from "../i18n";
 import { useCars } from "../net/world-store";
 import { input } from "../world/input";
 import { carSpeed, useDrive } from "../world/vehicle/drive-state";
-import { CarIcon, hudIconButton } from "./icons";
+import { CarIcon, hudIconButton, WrenchIcon } from "./icons";
 
 /** Conducir o bajarse del coche (también con la tecla C). Solo donde el lugar tiene coches (Arcade). */
 export function CarButton({ touch }: { touch: boolean }) {
@@ -21,6 +21,25 @@ export function CarButton({ touch }: { touch: boolean }) {
       className={hudIconButton}
     >
       <CarIcon />
+    </button>
+  );
+}
+
+/** Al volante, con el coche tocado: arreglarlo (también con la tecla R; parado, un par de segundos). */
+export function CarFixButton({ touch }: { touch: boolean }) {
+  const d = useDrive();
+  if (!d.on || d.hurt === 0) return null;
+  const label = t(d.fixing ? "car.fixing" : "car.fix");
+  return (
+    <button
+      title={touch ? label : `${label} (R)`}
+      aria-label={label}
+      aria-pressed={d.fixing}
+      disabled={d.fixing}
+      onClick={() => (input.repair = true)}
+      className={`${hudIconButton} ${d.hurt === 2 ? "animate-pulse" : ""}`}
+    >
+      <WrenchIcon />
     </button>
   );
 }

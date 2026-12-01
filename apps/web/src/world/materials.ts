@@ -388,7 +388,10 @@ export function libraryMaterial(ref: LibraryRef, f: Features, ambience: Ambience
 export function lightweight(m: THREE.Material): THREE.Material {
   const s = m as THREE.MeshStandardMaterial;
   if (!s.isMeshStandardMaterial) return m;
+  // Con su nombre: hay quien lo mira (las lunas y las luces del coche, que se rompen: vehicle/dents.ts;
+  // sus discos de freno, que se ponen al rojo).
   return new THREE.MeshLambertMaterial({
+    name: s.name,
     color: s.color,
     map: s.map,
     aoMap: s.aoMap,

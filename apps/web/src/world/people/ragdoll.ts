@@ -63,6 +63,11 @@ export interface RagdollSpec {
   /** Rebote (0 = nada; las caídas de 8 bits rebotan) y rozamiento. */
   bounce: number;
   friction: number;
+  /**
+   * Se protege al caer (quien no está fuera de combate): las manos por delante hacia donde cae, los
+   * codos casi rectos y, si cae de espaldas, la barbilla al pecho (ragdoll-sim.ts → `brace`).
+   */
+  brace?: boolean;
 }
 
 export interface RagdollHandle {

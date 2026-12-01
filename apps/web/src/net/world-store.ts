@@ -26,6 +26,8 @@ export interface PoseSample {
   /** En qué va ("car"), si no va a pie, y dónde está su coche (si lo tiene). */
   vehicle?: string;
   car?: AvatarPose["head"];
+  /** El daño de su coche (§7 «Vehículos»), si lo tiene. */
+  car_damage?: AvatarPose["car_damage"];
   /** El arma que lleva en la mano (§9 octies ter), si la ha sacado. */
   weapon?: string;
 }
@@ -351,7 +353,7 @@ class WorldStore {
     let play = this.playouts.get(id);
     if (!play) this.playouts.set(id, (play = new PeerPlayout()));
     play.push(t, arrival, moved, counts);
-    buf.push({ t, head: p.head, emote: p.emote, vehicle: p.vehicle, car: p.car, weapon: p.weapon });
+    buf.push({ t, head: p.head, emote: p.emote, vehicle: p.vehicle, car: p.car, car_damage: p.car_damage, weapon: p.weapon });
     if (buf.length > BUFFER) buf.shift();
   }
 }

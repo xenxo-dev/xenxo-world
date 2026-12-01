@@ -21,10 +21,10 @@ import { self } from "./self";
 import { controls } from "../controls";
 import { carForPose, carFrame, carPose, drive, dropCar, requestCar, seated } from "./vehicle/drive";
 import { useDrive } from "./vehicle/drive-state";
-import { applyCarPose, CarModel, createCarHandle } from "./vehicle/CarModel";
+import { applyCarPose, CarModel, createCarHandle, LooseWheels } from "./vehicle/CarModel";
 import { CAR, paintFor } from "./vehicle/car";
 import { rivalNear } from "./vehicle/rivals";
-import { bumpNpcs, camKick, parkourFall, peopleBusy, peopleFrame, prepareFights, resetPeople, selfFx, startStrike, striking } from "./people/selfPeople";
+import { bumpNpcs, camKick, parkourFall, peopleBusy, peopleFrame, prepareFights, resetPeople, selfFx, startStrike, striking, type PeopleOut } from "./people/selfPeople";
 import { cancelSlide, slideDir, slideEmote, slideP, slideStep, sliding, startSlide } from "./people/slide";
 import { people } from "../net/people-store";
 import { tagHold } from "../net/tag-store";
@@ -59,7 +59,7 @@ const EMOTE_SECONDS: Record<string, number> = {
 // Los grabados desde un vídeo (animation.ts → CAPTURED_GESTURES): los de una vez, lo que dura su clip.
 for (const g of CAPTURED_GESTURES) if (g.once && g.seconds) EMOTE_SECONDS[g.id] ??= g.seconds;
 /** Lo que devuelve la gente cada frame (people/selfPeople.ts), sin crear objetos. */
-const _pf = { lock: false, wantX: 0, wantZ: 0, drawn: false };
+const _pf: PeopleOut = { lock: false, wantX: 0, wantZ: 0, drawn: false, legs: NaN };
 /** Cuándo se manda la pose (net/pose-send.ts): 5 Hz en marcha, lo que da el plan gratuito. */
 const sender = new PoseSender();
 /** Dónde está el jugador ahora (lo leen los portales; se copia cada frame, sin crear objetos). */
@@ -114,9 +114,27 @@ const _rigCam = new THREE.Vector3();
 /** Al volante: cuánto va la cámara con el coche (0 = con el mundo; 1 = en el looping) y hacia dónde se mira respecto a él. */
 let carTilt = 0;
 let carRel = Math.PI;
+/**
+ * Al volante, los golpes se notan en la cámara (tiembla, `shake` de 0 a 1, y se calma sola) y la
+ * velocidad, en el ángulo de visión (se abre unos grados). Nada de eso con «reducir movimiento» en el
+ * sistema. Al bajarse, el ángulo vuelve al de siempre (`FOV`, el del lienzo: World.tsx).
+ */
+let shake = 0;
+let shakeT = 0;
+const FOV = 70;
+const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+function fovTo(cam: THREE.Camera, want: number, dt: number) {
+  const pc = cam as THREE.PerspectiveCamera;
+  if (!pc.isPerspectiveCamera || Math.abs(pc.fov - want) < 0.02) return;
+  pc.fov += (want - pc.fov) * Math.min(1, dt * 3);
+  if (Math.abs(pc.fov - want) < 0.02) pc.fov = want;
+  pc.updateProjectionMatrix();
+}
 const _pkIn = { wantX: 0, wantZ: 0, jump: false, crouch: false, crouchPressed: false, yaw: 0 };
 /** Lo del parkour (clips y física de las caídas) ya está pedido. */
 let pkReady = false;
+/** Las ruedas que se le han soltado al coche propio (las mueve su física). */
+const looseWheels = () => (drive.sim?.active && (drive.phase === "drive" || drive.phase === "stop") ? drive.sim.state.loose : null);
 /** Ojos de quien conduce, respecto al origen del coche. */
 const DRIVER_EYE = new THREE.Vector3(CAR.eye.x, CAR.eye.y, CAR.eye.z);
 /** Bulto del jugador para los peatones que le ceden el paso (radio, m): mayor en coche. */
@@ -216,6 +234,7 @@ export function Player({ active }: { active: boolean }) {
       cam.position.copy(_seat);
       _carQ.setFromEuler(_euler.set(l.pitch, carRel, 0));
       cam.quaternion.copy(q).multiply(_carQ);
+      fovTo(cam, FOV, dt);
       return;
     }
     const dist = Math.max(4.2, c3.dist * 1.75);
@@ -242,6 +261,19 @@ export function Player({ active }: { active: boolean }) {
     cam.up.copy(_camUp);
     cam.lookAt(_camTarget);
     cam.up.set(0, 1, 0);
+    // Un golpe: la cámara tiembla un momento (más cuanto más fuerte), sin dejar de mirar al coche.
+    const bang = drive.sim?.state.impact ?? 0;
+    if (bang > 2) shake = Math.max(shake, Math.min(1, bang / 14));
+    shake *= Math.exp(-dt * 5);
+    if (!calm && shake > 0.01) {
+      shakeT += dt;
+      const a = shake * 0.2;
+      cam.position.x += Math.sin(shakeT * 47) * a;
+      cam.position.y += Math.sin(shakeT * 59 + 1) * a * 0.7;
+      cam.position.z += Math.sin(shakeT * 53 + 2) * a;
+    }
+    // Deprisa, se abre (hasta 8° a la punta).
+    fovTo(cam, FOV + (calm ? 0 : Math.min(8, Math.max(0, Math.abs(speed) - 10) * 0.4)), dt);
   }
 
   // En VR: joystick izquierdo para moverse, derecho para girar (giro por pasos alrededor de la cabeza,
@@ -362,6 +394,7 @@ export function Player({ active }: { active: boolean }) {
         if (mode === "drive") {
           chaseCamera(dt, cam, l, c3);
         } else {
+        fovTo(cam, FOV, dt);
         playerBulk.r = 0.3;
         _fwd.set(-Math.sin(l.yaw), 0, -Math.cos(l.yaw));
         playerLook.yaw = l.yaw;
@@ -395,7 +428,10 @@ export function Player({ active }: { active: boolean }) {
         // La gente: golpes recibidos (traspié o caída con física), acciones en pareja.
         peopleCtx.avatar = avatar.current;
         if (free) peopleFrame(dt, peopleCtx, _pf);
-        else _pf.lock = _pf.drawn = false;
+        else {
+          _pf.lock = _pf.drawn = false;
+          _pf.legs = NaN;
+        }
         if (_pf.lock) {
           wantX = _pf.wantX;
           wantZ = _pf.wantZ;
@@ -454,7 +490,8 @@ export function Player({ active }: { active: boolean }) {
         input.jump = false;
         input.crouchPressed = false;
         if (free && !_pf.lock) bumpNpcs(body, bodyYaw.current);
-        if (free) smoothSpeed(motion, Math.hypot(body.vx, body.vz), dt);
+        // Lo que avanza el cuerpo; en un traspié, con el signo de sus pasos (de espaldas, negativo).
+        if (free) smoothSpeed(motion, Math.hypot(body.vx, body.vz) * (_pf.legs < 0 ? -1 : 1), dt);
         motion.airborne = free && !body.grounded && pk.move === "none";
         motion.vy = body.vy;
         motion.pk = parkour ? pk.emote : slideEmote();
@@ -624,6 +661,7 @@ export function Player({ active }: { active: boolean }) {
       {(driving.phase !== "none" || (cars && !inXR)) && (
         <Suspense fallback={null}>
           <CarModel handle={carHandle} paint={paintFor(user?.player_no != null ? `n${user.player_no}` : (world.sessionId ?? "local"))} />
+          <LooseWheels source={looseWheels} />
         </Suspense>
       )}
       <group ref={avatar}>

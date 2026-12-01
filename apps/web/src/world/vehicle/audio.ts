@@ -1,7 +1,8 @@
 /**
  * Sonido del coche, sintetizado como el ambiente (Web Audio, sin archivos): el motor (dos ondas de
  * sierra filtradas que suben con las revoluciones y cambian de marcha), la rodadura (ruido grave
- * según la velocidad), el chirrido de las ruedas al derrapar y el golpe al chocar. Sale por la
+ * según la velocidad), el chirrido de las ruedas al derrapar, el golpe al chocar, la chapa que roza
+ * (con chispas), los cristales que se rompen, el motor tocado que tose y el arreglo. Sale por la
  * misma salida que el ambiente: si el sonido está apagado, no suena.
  */
 import { ambient } from "../ambient-audio";
@@ -15,6 +16,7 @@ interface Voice {
   filter: BiquadFilterNode;
   road: GainNode;
   skid: GainNode;
+  scrape: GainNode;
   noise: AudioBuffer;
   srcs: AudioBufferSourceNode[];
 }
@@ -60,14 +62,18 @@ function start(): Voice | null {
   };
   const road = loop("lowpass", 260, 0.7);
   const skid = loop("bandpass", 1900, 3);
+  const scrape = loop("bandpass", 2700, 1.6);
   a.start();
   b.start();
   out.gain.setTargetAtTime(0.9, ctx.currentTime, 0.3);
-  return { ctx, out, a, b, engine, filter, road: road.g, skid: skid.g, noise, srcs: [road.src, skid.src] };
+  return { ctx, out, a, b, engine, filter, road: road.g, skid: skid.g, scrape: scrape.g, noise, srcs: [road.src, skid.src, scrape.src] };
 }
 
-/** Cada frame mientras se conduce. `speed` en m/s, `throttle` de -1 a 1, `slip` y `impact` de la física. */
-export function carSound(speed: number, throttle: number, slip: number, impact: number) {
+/**
+ * Cada frame mientras se conduce. `speed` en m/s, `throttle` de -1 a 1, `slip` y `impact` de la
+ * física; `scrape`, la chapa rozando (0–1) y `engine`, lo tocado que está el motor (0–3: damage.ts).
+ */
+export function carSound(speed: number, throttle: number, slip: number, impact: number, scrape = 0, engine = 0) {
   v ??= start();
   if (!v) return;
   const t = v.ctx.currentTime;
@@ -79,7 +85,10 @@ export function carSound(speed: number, throttle: number, slip: number, impact: 
   v.a.frequency.setTargetAtTime(hz, t, 0.05);
   v.b.frequency.setTargetAtTime(hz * 0.5 * 1.01, t, 0.05);
   v.filter.frequency.setTargetAtTime(420 + Math.abs(throttle) * 900 + frac * 500, t, 0.08);
-  v.engine.gain.setTargetAtTime(0.16 + Math.abs(throttle) * 0.14, t, 0.1);
+  // El motor tocado tose (baja a ratos); muerto, apenas un zumbido.
+  const cough = engine >= 2 && Math.random() < (engine >= 3 ? 0.5 : 0.08) ? 0.35 : 1;
+  v.engine.gain.setTargetAtTime((engine >= 3 ? 0.05 : 0.16 + Math.abs(throttle) * 0.14) * cough, t, cough < 1 ? 0.02 : 0.1);
+  v.scrape.gain.setTargetAtTime(Math.min(0.32, scrape * 0.4), t, scrape > 0 ? 0.02 : 0.12);
   v.road.gain.setTargetAtTime(Math.min(0.5, s / 40), t, 0.2);
   v.skid.gain.setTargetAtTime(slip > 1.6 && s > 4 ? Math.min(0.35, (slip - 1.6) / 6) : 0, t, 0.06);
   // Golpe: un trozo de ruido grave que se apaga en medio segundo.
@@ -161,4 +170,47 @@ export function raceBeep(go: boolean) {
   osc.connect(g).connect(o.out);
   osc.start(t);
   osc.stop(t + len + 0.02);
+}
+
+/** Cristales que se rompen: un puñado de tintineos agudos (ruido corto por filtros altos). */
+export function glassSound() {
+  const o = ambient.output();
+  if (!o) return;
+  const { ctx, noise } = o;
+  const t = ctx.currentTime;
+  for (let i = 0; i < 7; i++) {
+    const at = t + i * 0.018 + Math.random() * 0.03;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const f = ctx.createBiquadFilter();
+    f.type = "bandpass";
+    f.frequency.value = 3200 + Math.random() * 4200;
+    f.Q.value = 9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.setValueAtTime(0.5 - i * 0.05, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + 0.09 + Math.random() * 0.08);
+    src.connect(f).connect(g).connect(o.out);
+    src.start(at, Math.random() * 3, 0.25);
+  }
+}
+
+/** El coche arreglado: un par de llaves que aprietan y una campanita. */
+export function fixSound() {
+  const o = ambient.output();
+  if (!o) return;
+  const { ctx } = o;
+  const t = ctx.currentTime;
+  for (const [hz, at] of [[660, 0], [990, 0.12]] as const) {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = hz;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t + at);
+    g.gain.exponentialRampToValueAtTime(0.22, t + at + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, t + at + 0.45);
+    osc.connect(g).connect(o.out);
+    osc.start(t + at);
+    osc.stop(t + at + 0.5);
+  }
 }

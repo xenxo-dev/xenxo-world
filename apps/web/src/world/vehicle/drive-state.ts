@@ -34,12 +34,16 @@ export const drive = {
   sim: null as CarSim | null,
   /** Aviso corto para el HUD (no cabe, cargando…). */
   notice: null as Key | null,
+  /** El daño del coche para el HUD: 0 nada, 1 tocado, 2 averiado (sin motor o sin una rueda). */
+  hurt: 0 as 0 | 1 | 2,
+  /** Se está arreglando (parado, unos segundos: tecla R o el HUD). */
+  fixing: false,
 };
 
 const listeners = new Set<() => void>();
-let snapshot = { phase: "none" as Phase, on: false, loading: false, notice: null as Key | null };
+let snapshot = { phase: "none" as Phase, on: false, loading: false, notice: null as Key | null, hurt: 0 as 0 | 1 | 2, fixing: false };
 export function emitDrive() {
-  snapshot = { phase: drive.phase, on: drive.phase === "drive" || drive.phase === "stop", loading: drive.loading, notice: drive.notice };
+  snapshot = { phase: drive.phase, on: drive.phase === "drive" || drive.phase === "stop", loading: drive.loading, notice: drive.notice, hurt: drive.hurt, fixing: drive.fixing };
   for (const fn of listeners) fn();
 }
 export function useDrive() {

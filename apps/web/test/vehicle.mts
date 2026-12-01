@@ -1,12 +1,14 @@
 /**
  * Prueba de la física del coche sin navegador (Rapier en Node): que se apoye en sus ruedas, que
- * acelere, frene y gire como un coche, que no atraviese una pared y que se enderece si vuelca.
+ * acelere, frene y gire como un coche, que no atraviese una pared, que se enderece si vuelca y que
+ * se abolle y se rompa como debe (damage.ts).
  *
  *   npm run test:vehicle -w @xenxo/web
  */
 import * as THREE from "three";
 import { CarSim, loadRapier, type OtherCar, type OtherCars, type SolidBox, type StaticSource } from "../src/world/vehicle/physics.ts";
 import { CAR, driverRoot, leanFor } from "../src/world/vehicle/car.ts";
+import { BROKE, createDamage, ENGINE_DEAD, fromWire, handlingOf, isDamaged, toWire, WHEEL_LOST } from "../src/world/vehicle/damage.ts";
 import { driverFx, releaseDriver } from "../src/world/vehicle/driver.ts";
 import { createFx } from "../src/world/people/rig.ts";
 
@@ -495,6 +497,96 @@ for (const hz of [50, 90, 144, 240]) {
     check(solid === 1 && me.rivalsSolid === 0 && c.ox === 0, "quien deja de conducir deja de contar (y lo desplazado se borra)");
   }
   me.dispose();
+}
+
+// El daño (damage.ts), como en GTA VI: se abolla donde choca, se rompen luces y lunas, el motor se
+// resiente, una rueda torcida tira hacia su lado y una que se suelta sale rodando (el coche sigue de
+// pie, apoyado en el buje, y echa chispas). Rozar no abolla, pero salta chispa. Se arregla de golpe.
+{
+  // Una pared en z = 350 (de x = −360 a −240: dentro de los límites y lejos de lo demás).
+  boxes.push({ x: -300, y: 2, z: 350, hx: 60, hy: 2, hz: 0.15, c: 1, s: 0 });
+  version++;
+  const d = sim.damage;
+  const dents = () => [...d.dent].reduce((a, b) => a + b, 0);
+  const shove = (x: number, z: number, yaw: number, vx: number, vz: number, secs: number, throttle = 0, steer = 0, each?: () => void) => {
+    sim.spawn(x, 0, z, yaw);
+    run(0.3, 0);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (sim as any).chassis.setLinvel({ x: vx, y: 0, z: vz }, true);
+    run(secs, throttle, steer, false, each);
+  };
+  // De frente contra la pared a 16 m/s (58 km/h).
+  let hits = 0, worst = 0;
+  shove(-300, 335, 0, 0, 16, 2, 0, 0, () => {
+    hits += sim.fx.hits;
+    for (let i = 0; i < sim.fx.hits; i++) worst = Math.max(worst, sim.fx.hit[i * 5 + 3]!);
+  });
+  console.log(`de frente a 58 km/h: zonas ${[...d.dent].join(",")} · roto ${d.broken.toString(2)} · motor ${d.engine} · ${hits} golpe(s), el peor de ${r1(worst)} m/s`);
+  check(d.dent[1]! >= 8 && d.dent[0]! + d.dent[2]! > 0 && d.dent.slice(3).every((v) => v === 0), "se abolla el morro (y solo el morro)");
+  check(d.engine >= 1 && d.engine < ENGINE_DEAD && (d.broken & (BROKE.headL | BROKE.headR)) !== 0, "el motor se resiente y se rompe algún faro");
+  check(hits >= 1 && worst > 10, "la física dice dónde y cuánto ha sido (para las chispas y los cristales)");
+  // Con todo (31 m/s, 112 km/h): el motor muere y el coche no anda.
+  shove(-300, 330, 0, 0, 31, 2);
+  run(3, 1);
+  console.log(`de frente a 112 km/h: motor ${d.engine}; luego, a fondo: ${r1(s.speed)} m/s`);
+  check(d.engine === ENGINE_DEAD && Math.abs(s.speed) < 0.5, "a toda velocidad contra la pared, el motor se para y ya no anda");
+  sim.repair();
+  run(3, -1);
+  check(!isDamaged(d) && s.speed < -3, "arreglado: como nuevo, y vuelve a andar");
+  // Rozando la pared (pegado a ella y girando hacia ella): chispas, sin abollar.
+  let sparkFrames = 0;
+  shove(-340, 347.6, Math.PI / 2, 25, 0, 3, 1, 0.5, () => (sparkFrames += sim.fx.sparks > 0 ? 1 : 0));
+  console.log(`rozando la pared 3 s: ${sparkFrames} frames con chispas, abolladuras ${dents()}`);
+  check(sparkFrames > 60 && dents() <= 3, "rozar echa chispas, pero no abolla");
+  // Una esquina contra la pared junto a una rueda: se tuerce, y el coche tira hacia su lado.
+  shove(-300, 345, Math.PI / 2 + 0.35, 0, 24, 2.5);
+  const bent = [...d.wheel];
+  const w = bent.findIndex((k) => k > 0 && k < WHEEL_LOST);
+  console.log(`esquina a 86 km/h: ruedas ${bent.join(",")}`);
+  check(w >= 0, "un golpe fuerte junto a una rueda la tuerce");
+  {
+    // En recta y sin tocar el volante, durante 4 s a 15 m/s: se va hacia un lado.
+    const keep = [...d.wheel];
+    sim.spawn(0, 0, 0, 0);
+    d.wheel.set(keep);
+    d.rev++;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    handlingOf(d, (sim as any).handling);
+    run(0.3, 0);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (sim as any).chassis.setLinvel({ x: 0, y: 0, z: 15 }, true);
+    run(4, 0.35);
+    console.log(`en recta con la rueda ${w} torcida: se desvía ${r1(s.x)} m en ${r1(s.z)} m`);
+    check(Math.abs(s.x) > 1, "con una rueda torcida, el coche tira hacia un lado");
+  }
+  // Una rueda que se suelta: con un golpe muy fuerte junto a ella (aquí, a mano, como los que salen
+  // de los contactos), sale rodando; el coche sigue de pie (en el buje) y esa esquina echa chispas.
+  let lost = -1, up = 1, sparked = 0;
+  sim.spawn(-200, 0, -100, 0);
+  run(0.5, 0);
+  const fr = CAR.wheels[1]!;
+  sim.hit(fr.x - 0.15, fr.y + 0.1, fr.z + 0.35, 25);
+  lost = d.wheel.findIndex((k) => k === WHEEL_LOST);
+  run(6, 0.8, 0, false, () => {
+    up = Math.min(up, 1 - 2 * (s.qx * s.qx + s.qz * s.qz));
+    sparked += sim.fx.sparks;
+  });
+  const rolling = [0, 1, 2, 3].filter((k) => s.loose[k * 8 + 7] !== 0).length;
+  console.log(`rueda suelta: la ${lost}, ${rolling} rodando por ahí; el coche, con gas, a ${r1(s.speed)} m/s, inclinado como mucho a ${r1(Math.acos(Math.min(1, up)) * 57.3)}°; ${sparked} chispas`);
+  check(lost >= 0 && d.wheel[lost] === WHEEL_LOST && rolling === 1, "un golpe muy fuerte suelta la rueda, que sale rodando");
+  check(up > 0.8 && s.y < 1, "sin esa rueda el coche sigue de pie (no lo vuelcan sus otras ruedas ni lo lanza nada)");
+  check(Math.abs(s.speed) < 8 && sparked > 0, "y apenas anda, arrastrando esa esquina entre chispas");
+  // Lo mismo, dos veces: el mismo daño (la física es determinista).
+  shove(-300, 342, 1.22, 0, 34, 2);
+  const once = [...d.dent].join(",");
+  shove(-300, 342, 1.22, 0, 34, 2);
+  check([...d.dent].join(",") === once && once !== "0,0,0,0,0,0,0,0,0,0,0,0,0,0", "el mismo golpe, el mismo daño");
+  // Lo que viaja en la pose: nada si está como nuevo; si no, lo mismo de ida y vuelta.
+  const wire = toWire(d)!;
+  const back = createDamage();
+  fromWire(wire, back);
+  sim.repair();
+  check(toWire(d) === undefined && wire.dent.length === 14 && wire.wheel.length === 4 && [...back.dent].join(",") === once && back.engine === wire.engine && back.broken === wire.broken, "por la red: nada si está como nuevo; si no, lo mismo de ida y vuelta");
 }
 
 version++;

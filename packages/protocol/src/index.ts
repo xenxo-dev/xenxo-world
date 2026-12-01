@@ -528,6 +528,27 @@ export const Vehicle = z.enum(["car"]);
 export type Vehicle = z.infer<typeof Vehicle>;
 
 /**
+ * El daño del coche (§7 «Vehículos»): va en la pose, con `car`, mientras el coche tiene algo (sin el
+ * campo, está como nuevo). Lo calcula el cliente de quien conduce (cada uno lleva su coche) y los
+ * demás lo dibujan. En ejes del coche (adelante +Z, izquierda +X):
+ * - `dent`: las 14 zonas de chapa, de 0 a 15 (delante izquierda, centro y derecha; detrás izquierda,
+ *   centro y derecha; el costado izquierdo de delante a atrás; el derecho igual; y el techo, delante
+ *   y detrás).
+ * - `wheel`: cada rueda (delante izquierda, delante derecha, detrás izquierda, detrás derecha), de 0
+ *   (bien) a 3 (torcida) y 4 (se ha soltado).
+ * - `broken`: lo roto, un bit por pieza: faro izquierdo (1) y derecho (2), piloto izquierdo (4) y
+ *   derecho (8), y las lunas de delante (16), de detrás (32), de la izquierda (64) y de la derecha (128).
+ * - `engine`: el motor, de 0 (bien) a 3 (no anda).
+ */
+export const CarDamage = z.object({
+  dent: z.array(z.number().int().min(0).max(15)).length(14),
+  wheel: z.array(z.number().int().min(0).max(4)).length(4),
+  broken: z.number().int().min(0).max(255),
+  engine: z.number().int().min(0).max(3),
+});
+export type CarDamage = z.infer<typeof CarDamage>;
+
+/**
  * Armas (§9 octies ter, weapons.ts): `weapon` en la pose es el arma que la persona lleva en la mano
  * (sacada). Solo vale donde hay armas, en el modo pelea y con un arma que pueda usar; si no, el
  * servidor la quita.
@@ -548,6 +569,7 @@ export const PoseMsg = envelope(
     emote: Emote.optional(),
     vehicle: Vehicle.optional(),
     car: Pose.optional(),
+    car_damage: CarDamage.optional(),
     weapon: WeaponIdSchema.optional(),
   }),
 );
@@ -764,6 +786,8 @@ export const AvatarPose = z.object({
   emote: Emote.optional(),
   vehicle: Vehicle.optional(),
   car: Pose.optional(),
+  /** El daño de su coche (solo con `car`). */
+  car_damage: CarDamage.optional(),
   /** Tiene el modo pelea activado (lo pone el servidor; quien no lo entienda lo ignora). */
   fight: z.boolean().optional(),
   /** El arma que lleva en la mano (§9 octies ter; ya comprobada por el servidor). */

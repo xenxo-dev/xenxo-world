@@ -40,6 +40,23 @@ const STILL = 0.22;
  */
 const ENERGY_SLACK = 3;
 const GUARD_AFTER = 0.25;
+/** Los sólidos que se miran aquí (el orden de rig.ts → PART). */
+const CHEST = 2, HEAD = 3, L_ARM = 4, L_FORE = 5, R_ARM = 6, R_FORE = 7;
+/**
+ * Protegerse al caer (`RagdollSpec.brace`), como cualquiera que no ha perdido el sentido: mientras el
+ * pecho aún va alto (más de `BRACE_LOW` m sobre el suelo de donde empezó) y como mucho `BRACE_MAX` s,
+ * los brazos van por delante hacia donde cae el cuerpo (hacia donde se mueve el pecho y hacia donde
+ * se inclina), algo abiertos y hacia abajo, firmes (`BRACE_TONE`) y con los codos casi rectos
+ * (`BRACE_ELBOW`, rad); el cuello aguanta la cabeza (`NECK_TONE`) y, de espaldas, lleva la barbilla
+ * al pecho (`TUCK`, rad). Al llegar al suelo se suelta como lo demás. Se apunta cada paso: el brazo
+ * busca su dirección en el mundo aunque el tronco gire.
+ */
+const BRACE_MAX = 0.9;
+const BRACE_LOW = 0.42;
+const BRACE_TONE = 0.85;
+const NECK_TONE = 0.6;
+const BRACE_ELBOW = 0.3;
+const TUCK = 0.45;
 
 /** Cuaterniones y vectores de ida y vuelta (nada nuevo por paso). */
 interface Qt {
@@ -110,6 +127,31 @@ const _qn = q();
 const _ax = { x: 0, y: 0, z: 0 };
 const _w = { x: 0, y: 0, z: 0 };
 const _v = { x: 0, y: 0, z: 0 };
+const _side = { x: 0, y: 0, z: 0 };
+const _qr = q();
+
+/** El giro más corto de la dirección a a la b (unitarias), en `o`. */
+function fromTo(ax: number, ay: number, az: number, bx: number, by: number, bz: number, o: Qt) {
+  const d = ax * bx + ay * by + az * bz;
+  if (d < -0.999999) {
+    // Media vuelta: alrededor de cualquier eje perpendicular.
+    const px = Math.abs(ax) < 0.9 ? 1 : 0, py = px ? 0 : 1;
+    const cx = ay * 0 - az * py, cy = az * px - ax * 0, cz = ax * py - ay * px;
+    const l = Math.hypot(cx, cy, cz) || 1;
+    o.x = cx / l;
+    o.y = cy / l;
+    o.z = cz / l;
+    o.w = 0;
+    return o;
+  }
+  const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, w = 1 + d;
+  const l = Math.hypot(x, y, z, w);
+  o.x = x / l;
+  o.y = y / l;
+  o.z = z / l;
+  o.w = w / l;
+  return o;
+}
 
 interface Joint {
   spec: RagdollJoint;
@@ -121,6 +163,8 @@ interface Joint {
   /** Inercia principal del hijo y su marco (en el del sólido). */
   inertia: { x: number; y: number; z: number };
   inertiaFrame: Qt;
+  /** El tono que se le pide como poco mientras se protege (brazos y cuello; los demás, 0). */
+  boost: number;
 }
 
 class Ragdoll implements RagdollHandle {
@@ -145,6 +189,11 @@ class Ragdoll implements RagdollHandle {
   private inertia: { x: number; y: number; z: number }[];
   private inertiaFrame: Qt[];
   private energy: number | null = null;
+  /** Se protege al caer (ver `BRACE_MAX`) y desde qué suelo (m: lo más bajo del cuerpo al empezar). */
+  private brace: boolean;
+  private floor0: number;
+  /** Cada articulación por su sólido hijo. */
+  private jointOf: (Joint | undefined)[] = [];
 
   constructor(
     private owner: RagdollWorld,
@@ -171,8 +220,69 @@ class Ragdoll implements RagdollHandle {
         mass: bodies[j.child]!.mass(),
         inertia: { ...bodies[j.child]!.principalInertia() },
         inertiaFrame: { ...bodies[j.child]!.principalInertiaLocalFrame() },
+        boost: j.child === HEAD ? NECK_TONE : j.child >= L_ARM && j.child <= R_FORE ? BRACE_TONE : 0,
       };
     });
+    for (const j of this.joints) this.jointOf[j.spec.child] = j;
+    this.brace = !!spec.brace && bodies.length > R_FORE;
+    // El suelo de donde empieza: lo más bajo de sus cápsulas (los pies).
+    let floor = Infinity;
+    for (const p of spec.parts) {
+      const r = { x: p.quat[0], y: p.quat[1], z: p.quat[2], w: p.quat[3] };
+      for (const e of p.extra ? [p.a, p.b, p.extra.at] : [p.a, p.b]) floor = Math.min(floor, p.pos[1] + qRot(r, e[0], e[1], e[2], _v).y - (e === p.extra?.at ? p.extra.r : p.r));
+    }
+    this.floor0 = floor;
+  }
+
+  /** ¿Se está protegiendo ahora? (al principio de la caída, con el pecho aún alto) */
+  private bracing() {
+    return this.brace && this.age < BRACE_MAX && !this.rolling && this.bodies[CHEST]!.translation().y - this.floor0 > BRACE_LOW;
+  }
+
+  /** Los brazos, por delante hacia donde cae; de espaldas, la barbilla al pecho (ver `BRACE_MAX`). */
+  private aim() {
+    const chest = this.bodies[CHEST]!;
+    const r = chest.rotation() as Qt;
+    const v = chest.linvel();
+    // Hacia dónde va: lo que se mueve el pecho y hacia dónde se inclina (su arriba, en horizontal).
+    qRot(r, 0, 1, 0, _ax);
+    let hx = v.x + _ax.x * 1.5, hz = v.z + _ax.z * 1.5;
+    let hl = Math.hypot(hx, hz);
+    if (hl < 0.2) {
+      qRot(r, 0, 0, 1, _ax);
+      hx = _ax.x;
+      hz = _ax.z;
+      hl = Math.hypot(hx, hz) || 1;
+    }
+    hx /= hl;
+    hz /= hl;
+    qRot(r, 1, 0, 0, _side);
+    for (let k = 0; k < 2; k++) {
+      const j = this.jointOf[k ? R_ARM : L_ARM];
+      if (!j) continue;
+      const sign = k ? -1 : 1;
+      let dx = hx * 0.8 + _side.x * 0.3 * sign, dy = -0.75, dz = hz * 0.8 + _side.z * 0.3 * sign;
+      const l = Math.hypot(dx, dy, dz);
+      dx /= l;
+      dy /= l;
+      dz /= l;
+      // En T el brazo va hacia su lado (±X del sólido): el giro más corto hasta esa dirección, visto
+      // desde su padre (con lo que hay en medio, la clavícula).
+      fromTo(sign, 0, 0, dx, dy, dz, _qr);
+      qMul(this.bodies[j.spec.parent]!.rotation() as Qt, j.frame, _qa);
+      qMul(qConj(_qa, _qi), _qr, j.target);
+    }
+    const el = this.jointOf[L_FORE], er = this.jointOf[R_FORE];
+    if (el) el.targetAngle = -BRACE_ELBOW;
+    if (er) er.targetAngle = BRACE_ELBOW;
+    qRot(r, 0, 0, 1, _ax);
+    const neck = this.jointOf[HEAD];
+    if (neck && hx * _ax.x + hz * _ax.z < -0.3) {
+      neck.target.x = Math.sin(TUCK / 2);
+      neck.target.y = 0;
+      neck.target.z = 0;
+      neck.target.w = Math.cos(TUCK / 2);
+    }
   }
 
   roll(dir: number) {
@@ -189,8 +299,11 @@ class Ragdoll implements RagdollHandle {
   /** El tono de las articulaciones (los límites los pone Rapier) antes de cada paso. */
   drive() {
     const t = this.tone;
-    const tone = t.min + (t.start - t.min) * Math.exp(-this.age / Math.max(0.05, t.tau));
+    const base = t.min + (t.start - t.min) * Math.exp(-this.age / Math.max(0.05, t.tau));
+    const bracing = this.bracing();
+    if (bracing) this.aim();
     for (const j of this.joints) {
+      const tone = bracing ? Math.max(base, j.boost) : base;
       const p = this.bodies[j.spec.parent]!, c = this.bodies[j.spec.child]!;
       const rp = p.rotation(), rc = c.rotation();
       // Giro local del hijo respecto a su padre (con los huesos fijos de en medio).

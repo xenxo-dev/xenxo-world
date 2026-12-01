@@ -224,6 +224,48 @@ await scenario("coche: solo en Arcade (WELCOME.cars), donde los demás ven el co
   }
 });
 
+await scenario("coche abollado: el daño viaja con el coche en la pose (car_damage) y los demás lo reciben tal cual; sin coche no viaja, arreglado deja de ir y uno mal hecho no pasa", async () => {
+  const chunkId = "c_1_0";
+  const a = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-abollado-a" });
+  const b = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-abollado-b" });
+  const A = a.welcome.session_id;
+  const r = [0, 0, 0, 1] as [number, number, number, number];
+  const send = (head: [number, number, number], extra: Record<string, unknown>) => a.sendRaw(msg("POSE", { t: Date.now(), head: { p: head, r }, ...extra }) as never);
+  const damage = { dent: [3, 12, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0], wheel: [0, 2, 0, 4], broken: 1 | 16, engine: 2 };
+  b.pose([44, 1.6, 128]);
+  await sleep(300);
+  const same = (x: unknown) => JSON.stringify(x) === JSON.stringify(damage);
+  const seen = b.next("POSES", (m) => m.payload.poses.some((p) => p.session_id === A && p.vehicle === "car" && same(p.car_damage)), 3000);
+  for (let i = 0; i < 3; i++) {
+    send([46, 1.2, 126], { vehicle: "car", car: { p: [46, 0, 126], r }, car_damage: damage });
+    await sleep(220);
+  }
+  await seen;
+  // Sin coche, el daño no viaja (no hay coche que dibujar).
+  const bare = b.next("POSES", (m) => m.payload.poses.some((p) => p.session_id === A && !p.car && p.head.p[0] === 47), 3000);
+  for (let i = 0; i < 3; i++) {
+    send([47, 1.6, 126], { car_damage: damage });
+    await sleep(220);
+  }
+  const pb = (await bare).payload.poses.find((p) => p.session_id === A);
+  assert(!pb?.car_damage, "sin coche, el daño no viaja");
+  // Arreglado (sin el campo): los demás dejan de recibirlo.
+  const fixed = b.next("POSES", (m) => m.payload.poses.some((p) => p.session_id === A && p.car?.p[0] === 48 && !p.car_damage), 3000);
+  for (let i = 0; i < 3; i++) {
+    send([48, 1.2, 126], { vehicle: "car", car: { p: [48, 0, 126], r } });
+    await sleep(220);
+  }
+  await fixed;
+  // Uno mal hecho (13 zonas, una rueda de más, un nivel que no existe) no pasa.
+  for (const wrong of [{ ...damage, dent: damage.dent.slice(1) }, { ...damage, wheel: [0, 0, 0, 0, 0] }, { ...damage, engine: 4 }]) {
+    const bad = a.next("ERROR", (m) => m.payload.code === "bad_message", 3000);
+    send([48, 1.2, 126], { vehicle: "car", car: { p: [48, 0, 126], r }, car_damage: wrong });
+    await bad;
+  }
+  a.close();
+  b.close();
+});
+
 await scenario("gente: reacciones a los de alrededor, acciones en pareja con propuesta y respuesta, y modo pelea solo con consentimiento y en los distritos", async () => {
   const send = (c: XenxoClient, type: string, payload: unknown) => c.sendRaw(JSON.stringify(msg(type, payload)));
   const chunkId = "c_1_0"; // Arcade: estilo «comic»

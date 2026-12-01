@@ -11,7 +11,8 @@ import { loadRapier, type SolidBox, type StaticSource } from "../src/world/vehic
 import { RagdollWorld } from "../src/world/people/ragdoll-sim.ts";
 import type { Q4, RagdollHandle, RagdollJoint, RagdollPart, RagdollSpec, V3 } from "../src/world/people/ragdoll.ts";
 import { JOINT_LIMITS, type FallSpec } from "../src/world/people/rig.ts";
-import { npcFallFor, parkourFallFor } from "../src/world/people/fight.ts";
+import { fallFor, npcFallFor, parkourFallFor } from "../src/world/people/fight.ts";
+import type { HitEvent } from "../src/net/people-store.ts";
 
 const boxes: SolidBox[] = [];
 const box = (x: number, y: number, z: number, hx: number, hy: number, hz: number) => boxes.push({ x, y, z, hx, hy, hz, c: 1, s: 0 });
@@ -338,6 +339,43 @@ const lowest = (d: RagdollHandle) => Math.min(...Array.from({ length: 12 }, (_, 
       d.remove();
     }
   }
+}
+
+// 5 bis) Protegerse al caer (RagdollSpec.brace, ragdoll-sim.ts): de bruces, las manos llegan al suelo
+//        antes que el pecho y la cabeza; de espaldas, como muy tarde con el pecho, y la cabeza da
+//        menos que sin protegerse (la barbilla al pecho); fuera de combate, no se protege.
+{
+  /** Un punto de un sólido (en su marco) en el mundo, ahora. */
+  const pt = (d: RagdollHandle, i: number, e: V3): V3 => add(rot(q(d, i), e), at(d, i));
+  const fall = (x: number, dir: [number, number], horiz: number, brace: boolean) => {
+    const s = spec(x, 30, dir, horiz, 0.5, 0.7, 0.04);
+    s.brace = brace;
+    const d = sim.spawn(s)!;
+    let hand = -1, head = -1, chest = -1, headMin = 9;
+    run(2.5, () => {
+      const wrist = Math.min(pt(d, 5, s.parts[5]!.b)[1], pt(d, 7, s.parts[7]!.b)[1]) - 0.04;
+      const hd = Math.min(pt(d, 3, s.parts[3]!.a)[1], pt(d, 3, s.parts[3]!.b)[1]) - 0.1;
+      const ch = Math.min(pt(d, 2, s.parts[2]!.a)[1], pt(d, 2, s.parts[2]!.b)[1]) - 0.125;
+      headMin = Math.min(headMin, hd);
+      if (hand < 0 && wrist < 0.03) hand = d.age;
+      if (head < 0 && hd < 0.03) head = d.age;
+      if (chest < 0 && ch < 0.03) chest = d.age;
+    });
+    const low = lowest(d);
+    d.remove();
+    return { hand, head, chest, headMin, low };
+  };
+  const t = (v: number) => (v < 0 ? "nunca" : `${r2(v)} s`);
+  const fwd = fall(100, [0, 1], 3.2, true), fwd0 = fall(103, [0, 1], 3.2, false);
+  console.log(`de bruces: manos ${t(fwd.hand)}, pecho ${t(fwd.chest)}, cabeza ${t(fwd.head)} (sin protegerse: manos ${t(fwd0.hand)}, pecho ${t(fwd0.chest)})`);
+  check(fwd.hand > 0 && (fwd.chest < 0 || fwd.hand < fwd.chest) && (fwd.head < 0 || fwd.hand < fwd.head), "de bruces, protegiéndose: las manos llegan al suelo antes que el pecho y la cabeza");
+  const back = fall(106, [0, -1], 3.4, true), back0 = fall(109, [0, -1], 3.4, false);
+  console.log(`de espaldas: manos ${t(back.hand)}, pecho ${t(back.chest)}, la cabeza baja hasta ${r2(back.headMin)} m (sin protegerse: ${r2(back0.headMin)} m)`);
+  check(back.hand > 0 && (back.chest < 0 || back.hand <= back.chest + 0.02), "de espaldas, protegiéndose: las manos llegan como muy tarde con el pecho");
+  check(back.headMin > back0.headMin + 0.02, "de espaldas, protegiéndose: la cabeza da menos fuerte (la barbilla al pecho)");
+  check(fwd.low > -0.06 && back.low > -0.06, "protegiéndose, nada atraviesa el suelo");
+  const hit = (ko: boolean) => fallFor({ from: "x", dir: [0, -1], power: 0.6, move: "punch", style: "comic", ko } as unknown as HitEvent, false, 0, 0).brace;
+  check(hit(false) === true && hit(true) === false, "fuera de combate no se protege (cae como un saco); con un golpe, sí");
 }
 
 // 6) Coste: cuatro a la vez.

@@ -26,8 +26,11 @@ import CAPTURED from "./people/captured-gestures.json";
 /**
  * Gesto → clip. `once`: se reproduce una vez y vuelve al reposo; con `hold`, se queda en la última
  * pose (sentarse en el coche: el siguiente gesto, «sit», sigue desde ahí). `upper`: al andar sigue
- * en la parte de arriba del cuerpo; `overlay`: siempre solo arriba (las piernas, las de la base).
- * `fade`: segundos de transición al entrar; `speed`: velocidad del clip.
+ * en la parte de arriba del cuerpo; `overlay`: siempre solo arriba (las piernas, las de la base);
+ * `planted`: con el cuerpo entero aunque aún se mueva (las patadas: una pierna plantada y la otra en
+ * el aire; quien la da ya ha llegado y frena, y sin esto, con lo que le quedaba de carrera, no se
+ * veía la patada y el golpe llegaba igual). `fade`: segundos de transición al entrar; `speed`:
+ * velocidad del clip.
  */
 export interface EmoteClip {
   clip: string;
@@ -35,6 +38,7 @@ export interface EmoteClip {
   hold?: boolean;
   upper?: boolean;
   overlay?: boolean;
+  planted?: boolean;
   fade?: number;
   speed?: number;
 }
@@ -73,8 +77,8 @@ export const EMOTE_CLIPS: Record<string, EmoteClip> = {
   punch: { clip: "punch_jab", once: true, upper: true, fade: 0.06, speed: 1.15 },
   cross: { clip: "punch_cross", once: true, upper: true, fade: 0.06, speed: 1.15 },
   hook: { clip: "hook", once: true, upper: true, fade: 0.06 },
-  kick: { clip: "kick", once: true, fade: 0.06 },
-  roundhouse: { clip: "roundhouse", once: true, fade: 0.06 },
+  kick: { clip: "kick", once: true, fade: 0.06, planted: true },
+  roundhouse: { clip: "roundhouse", once: true, fade: 0.06, planted: true },
   shove: { clip: "shove", once: true, upper: true, fade: 0.06 },
   push: { clip: "push", once: true, upper: true, fade: 0.06 },
   // Reacciones: en la parte de arriba, sobre la guardia o el reposo (las piernas, de la base).
@@ -189,6 +193,16 @@ export function preloadParkour() {
   if (pkLoaded) return;
   pkLoaded = true;
   for (const name of PK_CLIPS) void loadVrma(name);
+}
+
+/**
+ * Dónde va un gesto en curso: en todo el cuerpo, solo arriba (las piernas, andando o de pie) o en
+ * ninguna parte (andando, uno que no sigue al andar: se deja de ver).
+ */
+export function emoteLayer(c: EmoteClip, moving: boolean): "full" | "upper" | null {
+  if (c.overlay) return "upper";
+  if (!moving || c.planted) return "full";
+  return c.upper ? "upper" : null;
 }
 
 /** Gestos que siguen al andar (sobre la parte de arriba del cuerpo). */
@@ -520,8 +534,9 @@ export class VrmAnimator {
     }
     const moving = speed >= 0.3 || airborne;
     const live = !!(known && this.emoteAction && !this.onceDone);
-    const full = live && !known!.overlay && !moving;
-    const upper = live && (known!.overlay || (moving && !!known!.upper));
+    const layer = live ? emoteLayer(known!, moving) : null;
+    const full = layer === "full";
+    const upper = layer === "upper";
     const guard = fight && this.actions.has("guard");
     const pkAction = shot ? this.actions.get(shot.clip) : undefined;
     if (shot && !pkAction) void this.ensure(shot.clip);

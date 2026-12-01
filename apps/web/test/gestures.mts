@@ -760,6 +760,42 @@ for (const p of presets) {
   }
 }
 
+/* --- Las patadas: se ven enteras y llegan cuando se ve llegar --- */
+// Antes, quien daba una patada se acercaba mientras la armaba; andando, el animador no enseñaba un
+// gesto de cuerpo entero y el golpe llegaba igual: la gente de decorado caía sin patada.
+console.log("Patadas (modo pelea):");
+{
+  const { emoteLayer, EMOTE_CLIPS } = await import("../src/world/animation.ts");
+  const { lungeSpeed, LUNGE_MAX, LUNGE_NEAR, STRIKES } = await import("../src/world/people/fight.ts");
+  for (const [name, s] of Object.entries(STRIKES)) {
+    const c = EMOTE_CLIPS[name];
+    if (!c) continue;
+    if (s.legs) check(emoteLayer(c, true) === "full" && emoteLayer(c, false) === "full", `${name}: con el cuerpo entero, también si aún se mueve`);
+    else check(emoteLayer(c, true) === "upper" && emoteLayer(c, false) === "full", `${name}: andando, en la parte de arriba; de pie, entero`);
+  }
+  // Primero el paso que falta (el cuerpo, a la velocidad que pide) y la patada sale a su distancia,
+  // sin pasarse, o al acabarse el paso; a cualquier tasa de imágenes.
+  for (const name of ["kick", "roundhouse"]) {
+    const s = STRIKES[name]!;
+    for (const hz of [24, 60, 144]) {
+      const dt = 1 / hz;
+      for (const start of [0.95, 1.5, 2.2, 3.5]) {
+        let d = start, lunge = 0, v = lungeSpeed(s, d, 0), minD = d;
+        while (v > 0) {
+          d -= v * dt;
+          minD = Math.min(minD, d);
+          lunge += dt;
+          v = lungeSpeed(s, d, lunge);
+        }
+        const near = start <= s.ideal + LUNGE_NEAR;
+        const ok = near ? lunge === 0 : lunge <= LUNGE_MAX + dt && minD >= s.ideal - 0.02 && (start > 2.4 || d <= s.ideal + LUNGE_NEAR + 1e-9);
+        if (!ok || PRINT) console.log(`    ${name} a ${hz} Hz desde ${start} m: sale a los ${lunge.toFixed(2)} s, a ${d.toFixed(2)} m (lo más cerca, ${minD.toFixed(2)})`);
+        check(ok, `${name} a ${hz} Hz desde ${start} m: ${near ? "sale ya" : "el paso que falta y sale a su distancia, sin pasarse"}`);
+      }
+    }
+  }
+}
+
 if (PRINT && process.env.ALL) {
   const vrm = await vrmOf(presets.find((p) => p.id === "kai")!.hash);
   const posed = new Posed(vrm);

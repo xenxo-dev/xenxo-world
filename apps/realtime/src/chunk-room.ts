@@ -682,7 +682,9 @@ export class ChunkRoom extends DurableObject<Env> {
         const roads = this.carsHere;
         const carR = m.payload.car && unitQuat(m.payload.car.r);
         const car = m.payload.car && carR ? trim(m.payload.car, carR) : undefined;
-        const withCar = roads && car && this.inBounds(car.p) ? { car, ...(vehicle ? { vehicle } : {}) } : {};
+        // Con el coche va su daño (si lo tiene); sin coche, nada.
+        const dmg = m.payload.car_damage;
+        const withCar = roads && car && this.inBounds(car.p) ? { car, ...(vehicle ? { vehicle } : {}), ...(dmg ? { car_damage: dmg } : {}) } : {};
         const jump = this.trackMove(ws, att, head.p, now);
         this.poses.set(att.session_id, { session_id: att.session_id, head, ...(hand_l ? { hand_l } : {}), ...(hand_r ? { hand_r } : {}), ...(emote ? { emote } : {}), ...withCar, ...(att.fight ? { fight: true } : {}), ...(weapon ? { weapon } : {}) });
         this.dirty.add(att.session_id);
