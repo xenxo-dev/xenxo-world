@@ -37,13 +37,13 @@ export function Segmented<T extends string>({
   options: { id: T; label: string }[];
 }) {
   return (
-    <div className="mt-2 inline-flex rounded-xl border border-cal/10 p-1">
+    <div className="mt-2 inline-flex max-w-full flex-wrap rounded-xl border border-cal/10 p-1">
       {options.map((o) => (
         <button
           key={o.id}
           onClick={() => onChange(o.id)}
           aria-pressed={value === o.id}
-          className={`rounded-lg px-4 py-1.5 text-sm ${value === o.id ? "bg-neon/20 text-cal" : "text-cal/60"}`}
+          className={`rounded-lg px-3 py-2 text-sm sm:px-4 sm:py-1.5 ${value === o.id ? "bg-neon/20 text-cal" : "text-cal/60 hover:text-cal"}`}
         >
           {o.label}
         </button>
@@ -113,7 +113,7 @@ export function CopyBlock({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="relative mt-1">
-      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-cal/10 bg-noche/70 p-3 pr-16 font-mono text-xs text-cal/85">{text}</pre>
+      <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg border border-cal/10 bg-noche/70 p-3 pr-20 font-mono text-xs leading-relaxed text-cal/85 [overflow-wrap:anywhere]">{text}</pre>
       <button
         onClick={() => {
           void navigator.clipboard?.writeText(text).then(() => {
@@ -121,7 +121,7 @@ export function CopyBlock({ text }: { text: string }) {
             setTimeout(() => setCopied(false), 1500);
           });
         }}
-        className="absolute right-2 top-2 rounded-md bg-cal/10 px-2 py-0.5 text-xs text-cal/70 hover:text-cal"
+        className="absolute right-2 top-2 rounded-md bg-cal/10 px-3 py-1.5 text-xs text-cal/70 hover:text-cal"
       >
         {copied ? t("agentKeys.copied") : t("agentKeys.copy")}
       </button>

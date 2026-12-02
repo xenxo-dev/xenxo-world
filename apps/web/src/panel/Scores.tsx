@@ -50,7 +50,7 @@ export function ScoresBlock() {
                   ))}
                 </div>
                 {d.boards.length > 2 && (
-                  <button className="btn-ghost mt-3 rounded-lg px-3 py-1 text-xs" onClick={() => setOpen(open === d.id ? null : d.id)}>
+                  <button className="btn-ghost mt-3 rounded-lg px-3 py-2 text-xs" onClick={() => setOpen(open === d.id ? null : d.id)}>
                     {open === d.id ? t("scores.less") : t("scores.more", { n: d.boards.length - 2 })}
                   </button>
                 )}

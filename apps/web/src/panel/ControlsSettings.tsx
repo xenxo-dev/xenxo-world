@@ -120,7 +120,7 @@ export function ControlsSettings() {
       </div>
 
       <div className="mt-5">
-        <Button variant="ghost" className="!px-0" onClick={resetControls} disabled={JSON.stringify(c) === JSON.stringify(CONTROL_DEFAULTS)}>
+        <Button onClick={resetControls} disabled={JSON.stringify(c) === JSON.stringify(CONTROL_DEFAULTS)}>
           {t("controls.reset")}
         </Button>
       </div>

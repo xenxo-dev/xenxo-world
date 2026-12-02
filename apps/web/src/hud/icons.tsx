@@ -321,3 +321,75 @@ export function ChatIcon({ className = "h-5 w-5" }: { className?: string }) {
     </svg>
   );
 }
+
+/* Las pestañas del panel: el mismo trazo que el HUD (antes eran glifos de texto, cada uno de un grosor). */
+
+/** Nexo: el centro y sus puertas alrededor. */
+export function NexoIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <circle cx="12" cy="12" r="2.75" />
+      <circle cx="12" cy="3.75" r="1.5" />
+      <circle cx="20.25" cy="12" r="1.5" />
+      <circle cx="12" cy="20.25" r="1.5" />
+      <circle cx="3.75" cy="12" r="1.5" />
+      <path d="M12 5.25v4M18.75 12h-4M12 18.75v-4M5.25 12h4" />
+    </svg>
+  );
+}
+
+/** Crear: un más en un recuadro. */
+export function CreateIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4" />
+      <path d="M12 8v8M8 12h8" />
+    </svg>
+  );
+}
+
+/** Proyectos: un mosaico de cuatro. */
+export function ProjectsIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </svg>
+  );
+}
+
+/** Agentes: una cabeza de robot. */
+export function AgentIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <rect x="4.5" y="7.5" width="15" height="12" rx="3" />
+      <path d="M12 4.5v3M2.5 12.5v3M21.5 12.5v3" />
+      <circle cx="12" cy="3.5" r="1" />
+      <circle cx="9.25" cy="13.25" r="1.25" />
+      <circle cx="14.75" cy="13.25" r="1.25" />
+    </svg>
+  );
+}
+
+/** Cuenta: una persona de busto. */
+export function AccountIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <circle cx="12" cy="8.5" r="3.75" />
+      <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+    </svg>
+  );
+}
+
+/** Ajustes: dos deslizadores. */
+export function SettingsIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <path d="M3.5 7h9.5M17 7h3.5M3.5 17h3.5M11 17h9.5" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </svg>
+  );
+}

@@ -127,10 +127,10 @@ export function AccountSection(props: CustomizeProps) {
       )}
 
       {!user && (
-        <Block title={t("customize.name")}>
+        <Block title={t("customize.guestName")}>
           <input
             id="guest-name"
-            aria-label={t("customize.name")}
+            aria-label={t("customize.guestName")}
             value={props.guestName}
             maxLength={32}
             onChange={(e) => props.setGuestName(e.target.value)}
@@ -143,7 +143,7 @@ export function AccountSection(props: CustomizeProps) {
   );
 }
 
-/** Personalizar: cómo se ve y se oye xenxo en este equipo (calidad, ambiente e idioma). */
+/** Ajustes: cómo se ve y se oye xenxo en este equipo (calidad, ambiente, idioma, controles y pantalla). */
 export function CustomizeSection() {
   const lang = useLang();
   return (
@@ -274,7 +274,7 @@ function Wardrobe() {
               key={p}
               onClick={() => setPose(p)}
               aria-pressed={pose === p}
-              className={`rounded-lg px-2 py-1 text-xs ${pose === p ? "bg-neon/15 text-cal" : "text-cal/55 hover:text-cal"}`}
+              className={`rounded-lg px-3 py-1.5 text-xs ${pose === p ? "bg-neon/15 text-cal" : "text-cal/55 hover:text-cal"}`}
             >
               {t(`wardrobe.pose.${p}` as Key)}
             </button>
@@ -496,6 +496,7 @@ export function SignedOut() {
     <div className={`${card} p-4`}>
       <p className="text-sm text-cal/70">{t("account.intro")}</p>
       <form
+        className="mt-4"
         onSubmit={(e) => {
           e.preventDefault();
           void run(() => register(name, age, terms));

@@ -99,7 +99,7 @@ npm run agent:build    # el agente coloca un bloque en la plaza
 
 ## El nexo: la entrada
 
-Al entrar en xenxo se aparece en el **nexo**, una plataforma flotante sobre una megaciudad cyberpunk, con un planeta con anillos en el cielo (de día o de noche, según elijas en Personalizar): suelo oscuro con líneas de luz cian, «xenxo» escrito con luz en el centro, un faro fino y las **puertas de los distritos**. Cada puerta está abierta: a su izquierda, el emblema del distrito; a través de ella y detrás, su isla flotante con el distrito en pequeño. En el nexo solo hay distritos (los proyectos están en sus parcelas) y quedan huecos para distritos futuros.
+Al entrar en xenxo se aparece en el **nexo**, una plataforma flotante sobre una megaciudad cyberpunk, con un planeta con anillos en el cielo (de día o de noche, según elijas en Ajustes): suelo oscuro con líneas de luz cian, «xenxo» escrito con luz en el centro, un faro fino y las **puertas de los distritos**. Cada puerta está abierta: a su izquierda, el emblema del distrito; a través de ella y detrás, su isla flotante con el distrito en pequeño. En el nexo solo hay distritos (los proyectos están en sus parcelas) y quedan huecos para distritos futuros.
 
 - **La Plaza**: el distrito con historia (su arco devuelve al nexo).
 - **Arcade** (juegos 3D), **Píxel** (juegos 2D), **Ágora** (social), **Taller** (herramientas), **Frontera** (lo demás), **Distrito Cero** (la ciudad ciberpunk de Xen: ciencia ficción e IA) y **Vertical** (torres de caravanas apiladas: webs personales y primeros proyectos; el único con **parkour**: saltar vallas, colgarse, subir y correr por las paredes, deslizarse y rodar, con la Ruta de las Azoteas por los tejados y el Patio para aprender): cada uno de **256 × 256 m**, con **su ciudad en el centro** (ocho manzanas de su tema alrededor de una plaza con su monumento y puestos de actividad) y, alrededor de dos anillos de calles, **64 parcelas** de 15 × 15 m. Quien publica elige distrito y parcela libre; su portal va al fondo de la parcela con su portada, su monumento en la peana y su nombre en neón. Al acercarte se abre su ficha con el enlace (nunca se abre nada sin pulsar). La parcela es además el terreno donde su dueño, o su agente, puede construir.
@@ -163,7 +163,7 @@ y cada persona puede retirar el permiso en *Cuenta → Juegos conectados*. Juego
 
 - **Arquitectura generada por código** (`tools/forge`, Blender sin pantalla): casas con soportales, balcones de forja, persianas y tejas, campanario con cúpula de azulejo, fuente, puerta monumental con neón, farolas, bancos y naranjos. La oclusión ambiental se hornea en su sitio y cada pieza tiene dos niveles de detalle.
 - **Texturas escaneadas reales** (cal, piedra, losas, adoquín, teja, madera…) y **cielo de nubes** de Poly Haven (CC0), servidos desde xenxo.
-- **Personas realistas y animadas**: 8 avatares de serie generados con MakeHuman (CC0) y 17 animaciones VRMA (Quaternius, CC0) que valen también para cualquier VRM que suba la gente. Correr (Mayús), saltar (Espacio) y gestos (1-4: saludar, bailar, sentarse en un banco, celebrar) que todos ven. Movimiento con inercia, subida de escalones, se puede andar sobre bancos y muros bajos, y salto con margen (coyote y buffer). Cámara con zoom (rueda o pellizco) y primera persona (V), modo foto (P) y lista de «quién está aquí» con su carnet y un botón para ir a su lado. En móvil se salta sin dejar de caminar (botón en el otro pulgar) y los controles se ajustan en Personalizar (lado, tamaño, opacidad, sensibilidad). Pantalla completa (F) y se instala como app (PWA, abre sin red con la última copia).
+- **Personas realistas y animadas**: 8 avatares de serie generados con MakeHuman (CC0) y 17 animaciones VRMA (Quaternius, CC0) que valen también para cualquier VRM que suba la gente. Correr (Mayús), saltar (Espacio) y gestos (1-4: saludar, bailar, sentarse en un banco, celebrar) que todos ven. Movimiento con inercia, subida de escalones, se puede andar sobre bancos y muros bajos, y salto con margen (coyote y buffer). Cámara con zoom (rueda o pellizco) y primera persona (V), modo foto (P) y lista de «quién está aquí» con su carnet y un botón para ir a su lado. En móvil se salta sin dejar de caminar (botón en el otro pulgar) y los controles se ajustan en Ajustes (lado, tamaño, opacidad, sensibilidad). Pantalla completa (F) y se instala como app (PWA, abre sin red con la última copia).
 - **De noche, ciudad de neón**: arcos y cornisas con tubos de neón, ventanas que se encienden, faroles y la ciudad del fondo iluminada.
 
 Cómo regenerar todo: [`tools/forge/README.md`](tools/forge/README.md) y [`tools/avatars/README.md`](tools/avatars/README.md). Créditos en [`CREDITS.md`](CREDITS.md).
@@ -179,7 +179,7 @@ El servidor manda a todos el mismo mundo (datos). Cada navegador elige cómo dib
 | Alta | PCs con gráfica dedicada | Sombras, suelo que refleja la plaza, luces de farolas |
 | Ultra | Gráficas potentes (RTX, Radeon RX 6000+, Apple M2+) | Más resolución de sombras y reflejos, oclusión ambiental, más ciudad |
 
-Si los FPS caen, baja un nivel solo. Se puede fijar a mano en *Personalizar → Gráficos*, igual que el ambiente: de día la plaza mediterránea, de noche la ciudad de neón (en automático, según la hora del visitante). Los efectos de los niveles altos se descargan aparte: las gafas y los móviles nunca los bajan.
+Si los FPS caen, baja un nivel solo. Se puede fijar a mano en *Ajustes → Calidad gráfica*, igual que el ambiente: de día la plaza mediterránea, de noche la ciudad de neón (en automático, según la hora del visitante). Los efectos de los niveles altos se descargan aparte: las gafas y los móviles nunca los bajan.
 
 ## Desplegar (gratis para empezar)
 
@@ -204,7 +204,7 @@ El agente de ejemplo usa la variable `XENXO_URL=https://api.xenxo.io` y el secre
 
 - [x] Protocolo v0 con esquemas y códigos de error
 - [x] Durable Object por chunk: autoridad, presupuestos, propiedad, `base_rev`, idempotencia, log
-- [x] Panel 2D: el nexo (distritos, proyectos y marcadores), Crear, Proyectos, Agentes en vivo, Cuenta y Personalizar
+- [x] Panel 2D: el nexo (distritos, proyectos y marcadores), Crear, Proyectos, Agentes en vivo, Cuenta y Ajustes
 - [x] Mundo 3D como datos, avatares con interpolación, escritorio + móvil + WebXR
 - [x] Plaza mayor mediterránea (cal, terracota, azulejo, fuente, campanario, naranjos) con primitivas
 - [x] Español e inglés en el panel, el HUD y los carteles del mundo
