@@ -34,8 +34,8 @@ export const SOCIALS: Social[] = [
   { id: "tiktok", name: "TikTok", handle: "@xenxo.io", url: "https://www.tiktok.com/@xenxo.io" },
   { id: "instagram", name: "Instagram", handle: "@xenxo.io", url: "https://www.instagram.com/xenxo.io/" },
   { id: "youtube", name: "YouTube", handle: "@xenxoio", url: "https://www.youtube.com/@xenxoio" },
-  // TODO(pencho): el enlace de invitación del servidor (uno que no caduque).
-  { id: "discord", name: "Discord", url: null },
+  // La invitación al servidor (una que no caduca: si se cambia, que tampoco caduque).
+  { id: "discord", name: "Discord", url: "https://discord.gg/GwNTsr3U5" },
 ];
 
 export interface Solution {
