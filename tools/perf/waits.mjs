@@ -13,10 +13,11 @@
 //   node tools/perf/waits.mjs taller/zona --ambience=day
 //   node tools/perf/waits.mjs arcade --portal           (cruza la puerta del distrito hacia el nexo)
 //   node tools/perf/waits.mjs plaza --level=ultra --url=http://localhost:5173
+//   node tools/perf/waits.mjs cero --level=low --res=50  (la escena al 50 %, reescalada con FSR 1)
 //
-// Opciones: --level=low|medium|high|ultra (high) · --ambience=day|night (night) · --wait=<s> tras
-// quitarse la pantalla de carga (12) · --portal · --url (http://localhost:5173) · --all (lista también
-// las esperas con la pantalla de carga puesta).
+// Opciones: --level=low|medium|high|ultra (high) · --ambience=day|night (night) · --res=auto|100|75|50
+// (la resolución de Ajustes: auto) · --wait=<s> tras quitarse la pantalla de carga (12) · --portal ·
+// --url (http://localhost:5173) · --all (lista también las esperas con la pantalla de carga puesta).
 //
 // Cuenta las esperas con la pantalla de carga puesta (nadie las ve), después sin tocar nada, al girar
 // 360° y, con --portal, al cruzar la puerta. Acaba con código 1 si hay alguna cuando el mundo ya se
@@ -34,7 +35,7 @@ const opt = (name, def) => (args.find((a) => a.startsWith(`--${name}=`)) ?? `--$
 const flag = (name) => args.includes(`--${name}`);
 const place = args.find((a) => !a.startsWith("--")) ?? "plaza";
 const base = opt("url", "http://localhost:5173").replace(/\/+$/, "");
-const level = opt("level", "high"), ambience = opt("ambience", "night"), waitS = Number(opt("wait", "12"));
+const level = opt("level", "high"), ambience = opt("ambience", "night"), res = opt("res", "auto"), waitS = Number(opt("wait", "12"));
 
 let chromium;
 try {
@@ -116,7 +117,7 @@ function slowGpu() {
 
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-background-timer-throttling", "--disable-renderer-backgrounding"] });
 const ctx = await browser.newContext({ viewport: { width: 640, height: 360 }, deviceScaleFactor: 1 });
-await ctx.addInitScript(`globalThis.__name = (f) => f; (${slowGpu.toString()})(); try { localStorage.setItem("xenxo:quality", ${JSON.stringify(JSON.stringify(level))}); localStorage.setItem("xenxo:ambience", ${JSON.stringify(JSON.stringify(ambience))}); } catch {}`);
+await ctx.addInitScript(`globalThis.__name = (f) => f; (${slowGpu.toString()})(); try { localStorage.setItem("xenxo:quality", ${JSON.stringify(JSON.stringify(level))}); localStorage.setItem("xenxo:ambience", ${JSON.stringify(JSON.stringify(ambience))}); localStorage.setItem("xenxo:resolution", ${JSON.stringify(JSON.stringify(res))}); } catch {}`);
 const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message.slice(0, 200)));
@@ -177,7 +178,7 @@ const groups = [
   ["al girar 360°", waits.filter((w) => w.at > tSpin && w.at <= (tPortal || tEnd)), true],
   ...(tPortal ? [["al cruzar la puerta", waits.filter((w) => w.at > tPortal), true]] : []),
 ];
-console.log(`\n${place} · nivel ${level} · ${ambience === "day" ? "de día" : "de noche"} · pantalla de carga fuera a los ${splash > 1e11 ? "?" : (splash / 1000).toFixed(1)} s`);
+console.log(`\n${place} · nivel ${level} · ${ambience === "day" ? "de día" : "de noche"}${res === "auto" ? "" : ` · escena al ${res} %`} · pantalla de carga fuera a los ${splash > 1e11 ? "?" : (splash / 1000).toFixed(1)} s`);
 let bad = 0;
 for (const [title, rows, counts] of groups) {
   const ms = rows.reduce((a, r) => a + r.ms, 0);

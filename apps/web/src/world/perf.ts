@@ -85,21 +85,32 @@ export class FpsWatch {
 /*
  * Qué se hace cuando no aguanta. Bajar de nivel rehace la escena entera (otros materiales, otras
  * sombras, otro post-proceso): con el mundo a la vista se nota como un salto de toda la imagen. Así
- * que primero se baja la resolución, que no recompila nada y casi no se ve (el canvas cambia de
- * tamaño antes de dibujar el frame: World.tsx → FpsGuard), y solo si con la mínima sigue sin llegar
- * se baja un nivel, y no en ese momento: al cruzar la próxima puerta (el viaje ya esconde el lugar
- * mientras se prepara). Si no cruza ninguna y sigue sin llegar un buen rato, entonces sí.
+ * que primero se baja la resolución, que no recompila nada y casi no se ve, y solo si con la mínima
+ * sigue sin llegar se baja un nivel, y no en ese momento: al cruzar la próxima puerta (el viaje ya
+ * esconde el lugar mientras se prepara). Si no cruza ninguna y sigue sin llegar un buen rato, entonces sí.
+ *
+ * La resolución que baja es la de la escena dentro del canvas, que FSR 1 de AMD lleva luego al canvas
+ * entero con nitidez (world/fsr.ts): con eso se puede bajar un escalón más. Donde no se reescala (las
+ * gafas) baja el propio canvas (cambia de tamaño antes de dibujar el frame: World.tsx → FpsGuard), que
+ * el navegador estira con un filtro bilineal.
  */
 
 /** Los escalones de resolución, sobre la del nivel. */
 export const DPR_STEPS = [0.85, 0.72, 0.6] as const;
 /** Por debajo de esto no se baja (ni en una pantalla de alta densidad: se vería borroso). */
 export const MIN_DPR = 0.6;
+/** Con reescalado, uno más: la mitad de cada lado (el modo «rendimiento» de FSR 1). */
+export const UPSCALED_STEPS = [0.85, 0.72, 0.6, 0.5] as const;
+export const MIN_UPSCALED_DPR = 0.5;
 
-/** La resolución siguiente por debajo de `current` (sobre la del nivel, `base`), o null si ya está en la mínima. */
-export function lowerDpr(base: number, current: number): number | null {
-  for (const s of DPR_STEPS) {
-    const d = Math.round(Math.max(MIN_DPR, base * s) * 100) / 100;
+/**
+ * La resolución siguiente por debajo de `current` (sobre la del nivel, `base`), o null si ya está en la
+ * mínima. `upscaled`: la escena se reescala con FSR 1 (sus escalones y su mínima).
+ */
+export function lowerDpr(base: number, current: number, upscaled = false): number | null {
+  const min = upscaled ? MIN_UPSCALED_DPR : MIN_DPR;
+  for (const s of upscaled ? UPSCALED_STEPS : DPR_STEPS) {
+    const d = Math.round(Math.max(min, base * s) * 100) / 100;
     if (d < current - 0.01) return d;
   }
   return null;

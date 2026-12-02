@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { ControlsSettings, ScreenSettings } from "./ControlsSettings";
 import { assetUrl } from "../config";
 import { errorText, LANGS, legalPath, setLang, t, useLang, type Key } from "../i18n";
-import { detectGpu, TIERS, useGraphics, type Tier } from "../world/graphics";
+import { detectGpu, SCALE_PREFS, TIERS, useGraphics, type Tier } from "../world/graphics";
 import {
   addPasskey,
   authMethods,
@@ -431,7 +431,15 @@ function Wardrobe() {
   );
 }
 
-/** Calidad gráfica según el equipo (automática o elegida) y ambiente día/noche. */
+/** Lo que hace la resolución elegida (y, en automático, a cuánto la ha bajado el monitor). */
+function resolutionNote(g: ReturnType<typeof useGraphics>): string {
+  if (g.scalePref === "100") return t("gfx.res.full");
+  if (!g.upscale) return t("gfx.res.plain");
+  if (g.scalePref !== "auto") return t("gfx.res.fixed", { n: Number(g.scalePref) });
+  return g.autoScale < 0.995 ? t("gfx.res.autoNow", { n: Math.round(g.autoScale * 100) }) : t("gfx.res.auto");
+}
+
+/** Calidad gráfica según el equipo (automática o elegida), resolución y ambiente día/noche. */
 function GraphicsSettings() {
   const g = useGraphics();
   const gpu = detectGpu();
@@ -452,6 +460,13 @@ function GraphicsSettings() {
           : t("gfx.manual", { tier: tierLabel(g.tier) })}
       </p>
       <p className="mt-1 text-xs text-cal/35">{t(`gfx.desc.${g.tier}` as Key)}</p>
+      <p className="mb-1 mt-6 text-sm text-cal/70">{t("gfx.res")}</p>
+      <Segmented
+        value={g.scalePref}
+        onChange={(v) => g.setScalePref(v)}
+        options={SCALE_PREFS.map((p) => ({ id: p, label: p === "auto" ? t("gfx.auto") : t("gfx.res.pct", { n: Number(p) }) }))}
+      />
+      <p className="mt-2 text-xs text-cal/45">{resolutionNote(g)}</p>
       <p className="mb-1 mt-6 text-sm text-cal/70">{t("gfx.ambience")}</p>
       <Segmented
         value={g.ambiencePref}

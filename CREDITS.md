@@ -37,6 +37,10 @@ La excepción son las texturas generadas con IA (abajo), que tienen su propia no
   las marcas de sus fabricantes solo para que se reconozca el aparato; la licencia no da permiso para
   usarlas en otra cosa.
 - **Física del coche**: [Rapier](https://rapier.rs) de Dimforge (Apache-2.0), su vehículo de rayos con suspensión.
+- **Reescalado de la imagen** (`apps/web/src/world/fsr.ts`): EASU y RCAS de
+  [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) de AMD, portados a WebGL
+  desde `ffx_fsr1.h` (v1.20210629). © 2021 Advanced Micro Devices, Inc., con licencia MIT: su aviso va
+  entero en el propio archivo y hay que mantenerlo.
 - **Tipografías**: Space Grotesk (titulares y carteles), Inter (texto), IBM Plex Mono (datos técnicos) y Tilt Neon de Andy Clymer (rótulos de neón), todas con licencia SIL Open Font License y empaquetadas con la web (sin CDN).
 
 ## Generado con IA

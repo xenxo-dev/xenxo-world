@@ -18,7 +18,7 @@ const check = (ok: boolean, what: string) => {
 const DEVICE = process.env.XENXO_TEST_DEVICE;
 
 if (!DEVICE) {
-  const { FpsWatch, slowBelow, lowerDpr, MIN_DPR, LateDecline, LATE_STRIKES } = await import("../src/world/perf.ts");
+  const { FpsWatch, slowBelow, lowerDpr, MIN_DPR, MIN_UPSCALED_DPR, LateDecline, LATE_STRIKES } = await import("../src/world/perf.ts");
   type Watch = InstanceType<typeof FpsWatch>;
   /** `secs` segundos a `fps`. Devuelve cuántas veces ha pedido bajar y el reloj al acabar. */
   const run = (w: Watch, t: number, secs: number, fps: number, busy = false): [number, number] => {
@@ -117,6 +117,7 @@ if (!DEVICE) {
     check(lowerDpr(1, MIN_DPR) === null && lowerDpr(0.75, 0.6) === null, "con la mínima no queda más que bajar de nivel");
     check(lowerDpr(1.5, 1) === 0.9, "si ya va por debajo de un escalón, sigue desde donde está");
   }
+
   {
     // Y el nivel, al cruzar la próxima puerta (el viaje esconde el cambio)...
     const late = new LateDecline();
@@ -129,6 +130,53 @@ if (!DEVICE) {
     late.slow();
     late.clear();
     check(!late.pending, "si el nivel lo cambia la persona, ya no espera nada");
+  }
+
+  console.log("Reescalar con FSR 1");
+  {
+    // Con la escena reescalada (world/fsr.ts) se baja un escalón más: la mitad de cada lado.
+    const steps = (base: number) => {
+      const out: number[] = [];
+      for (let d = base, n: number | null; (n = lowerDpr(base, d, true)) !== null; d = n) out.push(n);
+      return out;
+    };
+    const one = steps(1), hi = steps(1.5), two = steps(2);
+    check(one.length === 4 && one[3] === 0.5, `con resolución 1, cuatro escalones, hasta la mitad (${one.join(", ")})`);
+    check(two.at(-1) === 1 && hi.at(-1) === 0.75, `en pantallas densas, también hasta la mitad (${hi.join(", ")} · ${two.join(", ")})`);
+    check([...one, ...hi, ...two].every((d) => d >= MIN_UPSCALED_DPR), `nunca por debajo de ${MIN_UPSCALED_DPR}`);
+    check(lowerDpr(1, MIN_DPR) === null && lowerDpr(1, MIN_DPR, true) === 0.5, "donde sin reescalar ya no queda nada, con FSR 1 aún queda un escalón");
+  }
+  {
+    const THREE = await import("three");
+    const { scaledSize, viewportUnits, easuCon, rcasCon, holdUpscaler, upscalerReady } = await import("../src/world/fsr.ts");
+    // La esquina en la que se dibuja la escena tiene que medir justo lo que dice FSR: Three.js pasa el
+    // viewport a píxeles redondeando (setViewport) o truncando (setRenderTarget(null)).
+    let bad = 0;
+    for (const dpr of [0.5, 0.6, 0.75, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.25, 2.625, 3, 3.5])
+      for (let px = 1; px <= 4096; px += 7) {
+        const v = viewportUnits(px, dpr) * dpr;
+        if (Math.round(v) !== px || Math.floor(v) !== px) bad++;
+      }
+    check(bad === 0, "la esquina mide justo lo pedido, redondee o trunque Three.js, con cualquier resolución");
+    const s = { x: 0, y: 0 };
+    scaledSize(1920, 1080, 0.5, s);
+    const half = s.x === 960 && s.y === 540;
+    scaledSize(3, 5, 0.1, s);
+    const tiny = s.x === 1 && s.y === 1;
+    scaledSize(1081, 2259, 0.85, s);
+    check(half && tiny && s.x === 919 && s.y === 1920, "la esquina: su parte de cada lado, al menos un píxel y nunca más que el canvas");
+    // FsrEasuCon: el centro de cada píxel de la salida cae en su sitio de la entrada (centro a centro).
+    const con = easuCon(960, 540, 1920, 1080, new THREE.Vector4());
+    const at = (ip: number) => ip * con.x + con.z;
+    check(Math.abs(at(0) - -0.25) < 1e-9 && Math.abs(at(1919) - 959.25) < 1e-9 && Math.abs(((1919 + 0.5) * 0.5 - 0.5) - at(1919)) < 1e-9, "EASU: de cada píxel del canvas, su sitio en la escena (como FsrEasuCon)");
+    check(Math.abs(rcasCon(0.25) - 0.8409) < 1e-3 && rcasCon(0) === 1, "RCAS: lo que afina, como FsrRcasCon");
+    const none = upscalerReady();
+    const a = holdUpscaler(), b = holdUpscaler();
+    a();
+    a();
+    const one = upscalerReady();
+    b();
+    check(!none && one && !upscalerReady(), "con quien reescale montado (aunque vaya a un frame por segundo) baja la escena; sin nadie, el canvas, como antes");
   }
 
   for (const device of ["phone", "quest", "desktop"]) {
@@ -166,13 +214,33 @@ if (!DEVICE) {
     check(!graphics.canvasAA, "el canvas va sin MSAA (el suavizado lo pone el post-proceso)");
     graphics.setXrCapable(true);
     check(graphics.canvasAA, "salvo que el equipo pueda entrar en VR: dentro de las gafas es el único suavizado");
+    check(TIERS.every((t) => FEATURES[t].upscale === (t === "low" ? "easu" : "fsr")) && graphics.upscale === "fsr", "FSR 1 entero (EASU y RCAS) en todos los niveles; en el ligero, solo EASU (una pasada)");
+    // La resolución: automática (la baja el monitor) o la de Ajustes.
+    check(graphics.scalePref === "auto" && graphics.renderScale === 1, "de entrada, la escena entera");
+    graphics.autoScale = 0.6;
+    check(graphics.renderScale === 0.6, "en automático, la que pone el monitor");
+    graphics.setScalePref("75");
+    check(graphics.renderScale === 0.75 && graphics.autoScale === 1, "con una fija, esa (y lo del monitor se olvida)");
+    graphics.setScalePref("100");
+    check(graphics.renderScale === 1, "al 100 %, entera");
+    graphics.setScalePref("auto");
+    graphics.autoScale = 0.72;
+    graphics.setPref("high");
+    check(graphics.autoScale === 1, "elegir el nivel también la deja entera");
+    graphics.setPref("auto");
+    graphics.setScalePref("50");
+    graphics.upscaleBroken = true;
+    check(graphics.upscale === null && graphics.renderScale === 1, "si el reescalado falla en el equipo, la escena va entera (y lo que baja es el canvas)");
+    graphics.upscaleBroken = false;
     graphics.setXR(true);
     const xr = graphics.features;
     check(xr.antialias && !xr.post && !xr.bloom && xr.shadows === 0 && xr.rain === 0, "en VR: MSAA, sin post-proceso, sin sombras y sin gotas");
+    check(xr.upscale === null && graphics.upscale === null && graphics.renderScale === 1, "en VR no se reescala (lo hace el visor), aunque en Ajustes ponga 50 %");
     check(graphics.features === xr, "y el mismo objeto cada vez");
     check(TIERS.indexOf(graphics.tier) <= TIERS.indexOf("medium"), "en VR, como mucho el nivel medio");
     graphics.setXR(false);
-    check(graphics.features === first, "al salir de la VR vuelve lo de antes");
+    check(graphics.features === first && graphics.renderScale === 0.5, "al salir de la VR vuelve lo de antes");
+    graphics.setScalePref("auto");
     // Bajar de nivel no cambia el tamaño del canvas: se vaciaría con la escena a la vista.
     check(graphics.canvasDpr(first) === first.dpr, "el canvas, con la resolución del nivel");
     const before = graphics.tier;
@@ -187,6 +255,7 @@ if (!DEVICE) {
       graphics.setPref(tier);
       const f = graphics.features;
       check(f === graphics.features && f.antialias && !f.post && !f.bloom && f.shadows === 0 && !f.pointLights && f.lightPools, `«${tier}»: MSAA, sin post-proceso ni sombras ni luces puntuales, y el mismo objeto cada vez`);
+      check(f.upscale === (tier === "low" ? "easu" : "fsr"), `«${tier}»: reescala con ${f.upscale === "easu" ? "EASU (una pasada)" : "FSR 1 entero"}`);
     }
     graphics.setPref("auto");
     check(graphics.features === first, "y de vuelta en automático, el objeto de antes");
@@ -194,7 +263,7 @@ if (!DEVICE) {
     if (DEVICE === "quest") {
       graphics.setXR(true);
       const xr = graphics.features;
-      check(xr === graphics.features && xr.rain === 0 && xr.clipFps === 0 && xr.dpr[1] === 1, "dentro de las gafas: sin gotas, sin grabar, a resolución nativa, y el mismo objeto cada vez");
+      check(xr === graphics.features && xr.rain === 0 && xr.clipFps === 0 && xr.dpr[1] === 1 && xr.upscale === null, "dentro de las gafas: sin gotas, sin grabar, a resolución nativa y sin reescalar, y el mismo objeto cada vez");
       graphics.setXR(false);
     }
   }

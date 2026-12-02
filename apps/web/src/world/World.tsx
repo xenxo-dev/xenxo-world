@@ -9,6 +9,7 @@ import { Avatars } from "./Avatars";
 import { Entities, SkipOnError } from "./Entities";
 import { ENV_SIZE, graphics, useGraphics, type Ambience, type Features } from "./graphics";
 import { FpsWatch, LOADED_MS, SETTLE_MS, lowerDpr } from "./perf";
+import { holdUpscaler, upscalerFor, upscalerReady } from "./fsr";
 import { attachDesktopInput, input } from "./input";
 import { PhotoTaker } from "./Photo";
 import { Recorder } from "./cine/Recorder";
@@ -418,19 +419,21 @@ function hookLoading() {
 }
 
 /**
- * Si el equipo no aguanta el nivel (solo en automático). Lo que cuenta como «no aguanta» y qué se
- * hace entonces está en perf.ts: primero, menos resolución (sin recompilar nada); con la mínima,
- * un nivel menos al cruzar la próxima puerta (`useArrivalHold`), o ya si tarda mucho en cruzarla.
- * Aquí, cuándo no hay que medir: al cambiar de lugar, de nivel o de ambiente, mientras se descarga o
- * se prepara algo y con la pestaña escondida.
+ * Si el equipo no aguanta. Lo que cuenta como «no aguanta» y qué se hace entonces está en perf.ts:
+ * primero, menos resolución (sin recompilar nada; si la de Ajustes es la automática); con la mínima,
+ * un nivel menos (si el nivel es el automático) al cruzar la próxima puerta (`useArrivalHold`), o ya si
+ * tarda mucho en cruzarla. Aquí, cuándo no hay que medir: al cambiar de lugar, de nivel, de ambiente o
+ * de resolución, mientras se descarga o se prepara algo y con la pestaña escondida.
  *
- * La resolución se cambia aquí, en el frame y antes de dibujarlo: el canvas cambia de tamaño (y se
- * vacía) y en seguida se pinta. Hecho desde React, se vaciaría después de pintado y se vería ese
- * frame en blanco. `fixed`: el modo cine, que fija el tamaño del vídeo.
+ * La resolución que baja es la de la escena dentro del canvas, que FSR 1 reescala (world/fsr.ts: la
+ * dibujan `DirectRender` o Effects.tsx, que la leen en cada imagen). Donde no se reescala, la del
+ * canvas, aquí, en el frame y antes de dibujarlo: el canvas cambia de tamaño (y se vacía) y en seguida
+ * se pinta. Hecho desde React, se vaciaría después de pintado y se vería ese frame en blanco.
+ * `fixed`: el modo cine, que fija el tamaño del vídeo.
  */
 function FpsGuard({ fixed }: { fixed: boolean }) {
   const watch = useMemo(() => new FpsWatch(), []);
-  const seen = useRef({ place: "", tier: "", ambience: "", tierAt: 0 });
+  const seen = useRef({ place: "", tier: "", ambience: "", res: "", tierAt: 0 });
   useEffect(() => {
     hookLoading();
     const hidden = () => watch.rest(performance.now(), LOADED_MS);
@@ -440,12 +443,13 @@ function FpsGuard({ fixed }: { fixed: boolean }) {
   useFrame((state) => {
     const now = performance.now();
     const k = seen.current;
-    const place = world.chunkId, tier = graphics.tier, ambience = graphics.ambience;
-    if (place !== k.place || tier !== k.tier || ambience !== k.ambience) {
+    const place = world.chunkId, tier = graphics.tier, ambience = graphics.ambience, res = graphics.scalePref;
+    if (place !== k.place || tier !== k.tier || ambience !== k.ambience || res !== k.res) {
       if (tier !== k.tier) k.tierAt = now;
       k.place = place;
       k.tier = tier;
       k.ambience = ambience;
+      k.res = res;
       watch.rest(now);
     }
     // «Cargando» es también lo que aún se prepara para verse (shaders compilando, texturas subiendo).
@@ -460,19 +464,33 @@ function FpsGuard({ fixed }: { fixed: boolean }) {
     // Tras bajar de nivel (con la resolución que había), la del nivel nuevo, cuando ya se ha asentado.
     if (graphics.dprRetry && !busy && now - k.tierAt > SETTLE_MS) {
       graphics.dprRetry = false;
-      if (scalable && state.viewport.dpr < base) {
-        setDpr(base);
+      if (scalable && (state.viewport.dpr < base || graphics.autoScale < 1)) {
+        if (state.viewport.dpr < base) setDpr(base);
+        graphics.autoScale = 1;
         watch.rest(now);
       }
     }
-    if (!watch.frame(now, busy) || graphics.pref !== "auto") return;
-    const next = scalable ? lowerDpr(base, state.viewport.dpr) : null;
-    if (next !== null) {
-      console.info(`[xenxo] gráficos: resolución ${next} para mantener la fluidez`);
-      setDpr(next);
-      return;
+    if (!watch.frame(now, busy)) return;
+    if (scalable && graphics.scalePref === "auto") {
+      const dpr = state.viewport.dpr;
+      if (graphics.upscale && upscalerReady()) {
+        // La de la escena, que FSR 1 lleva al canvas entero: un escalón más que sin él.
+        const next = lowerDpr(base, dpr * graphics.autoScale, true);
+        if (next !== null) {
+          graphics.autoScale = next / dpr;
+          console.info(`[xenxo] gráficos: escena al ${Math.round(graphics.autoScale * 100)} % (FSR 1) para mantener la fluidez`);
+          return;
+        }
+      } else {
+        const next = lowerDpr(base, dpr);
+        if (next !== null) {
+          console.info(`[xenxo] gráficos: resolución ${next} para mantener la fluidez`);
+          setDpr(next);
+          return;
+        }
+      }
     }
-    if (graphics.tier === "low") return;
+    if (graphics.pref !== "auto" || graphics.tier === "low") return;
     const was = graphics.late.pending;
     if (graphics.late.slow()) graphics.decline(state.viewport.dpr);
     else if (!was) console.info("[xenxo] gráficos: bajará un nivel al cruzar la próxima puerta");
@@ -538,6 +556,38 @@ function Hold() {
   useFrame(({ scene, camera }) => {
     scene.updateMatrixWorld();
     if (camera.parent === null) camera.updateMatrixWorld();
+  }, 1);
+  return null;
+}
+
+/**
+ * Sin post-proceso (móviles, nivel ligero): dibuja la escena, lo mismo que haría R3F, y cuando va por
+ * debajo de la resolución del canvas la reescala con FSR 1 (world/fsr.ts). Con post-proceso lo hace
+ * Effects.tsx. `enabled`: dibuja (al llegar a un lugar, no: `Hold`); `fixed`: el modo cine, a tamaño
+ * de vídeo, siempre entero.
+ */
+function DirectRender({ enabled, fixed }: { enabled: boolean; fixed: boolean }) {
+  const gl = useThree((s) => s.gl);
+  const up = useMemo(() => upscalerFor(gl), [gl]);
+  useEffect(holdUpscaler, []);
+  useFrame(({ gl, scene, camera }) => {
+    if (!enabled) return;
+    const mode = gl.xr.isPresenting ? null : graphics.upscale;
+    if (!mode || !up.begin(gl, fixed ? 1 : graphics.renderScale)) {
+      gl.render(scene, camera);
+      return;
+    }
+    try {
+      gl.render(scene, camera);
+    } catch (e) {
+      up.cancel(gl);
+      throw e;
+    }
+    if (!up.end(gl, mode)) {
+      // La copia del lienzo no funciona en este equipo: esta imagen, entera, y desde ahora sin reescalar.
+      graphics.upscaleBroken = true;
+      gl.render(scene, camera);
+    }
   }, 1);
   return null;
 }
@@ -763,6 +813,7 @@ function Scene({ active, fixedDpr }: { active: boolean; fixedDpr: boolean }) {
       <XRWatcher />
       <SplashWatcher />
       {holding && <Hold />}
+      {!f.post && !g.inXR && <DirectRender enabled={!holding} fixed={fixedDpr} />}
       <WarmPass post={f.post && !g.inXR} />
       {import.meta.env.DEV && <DevStats />}
       <FpsGuard fixed={fixedDpr} />
@@ -823,7 +874,7 @@ function Scene({ active, fixedDpr }: { active: boolean; fixedDpr: boolean }) {
       <MaterialClock />
       {f.post && !g.inXR && (
         <Suspense fallback={<HoldForEffects />}>
-          <Effects features={f} ambience={ambience} enabled={!holding} />
+          <Effects features={f} ambience={ambience} enabled={!holding} fixed={fixedDpr} />
         </Suspense>
       )}
     </>

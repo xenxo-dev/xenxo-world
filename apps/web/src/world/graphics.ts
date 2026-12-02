@@ -7,14 +7,19 @@
  */
 import { useSyncExternalStore } from "react";
 import { loadPref, savePref } from "../config";
+import type { UpscaleMode } from "./fsr";
 import { LateDecline } from "./perf";
 
 export type Tier = "low" | "medium" | "high" | "ultra";
 export type QualityPref = "auto" | Tier;
 export type Ambience = "day" | "night";
 export type AmbiencePref = "auto" | Ambience;
+/** La resolución de Ajustes: automática (baja sola si van pocos FPS) o fija, en % de cada lado del canvas. */
+export type ScalePref = "auto" | "100" | "75" | "50";
 
 export const TIERS: Tier[] = ["low", "medium", "high", "ultra"];
+export const SCALE_PREFS: ScalePref[] = ["auto", "100", "75", "50"];
+const SCALE_OF: Record<Exclude<ScalePref, "auto">, number> = { "100": 1, "75": 0.75, "50": 0.5 };
 
 /**
  * Lo que mide (px por cara) cada mapa de entorno: el estudio, el cielo de día y la foto de la sonda.
@@ -119,13 +124,20 @@ export interface Features {
    * de la grabación (0 = este equipo no graba). Grabar cuesta: en los niveles bajos, menos.
    */
   clipFps: number;
+  /**
+   * Cómo se reescala la escena cuando se dibuja por debajo de la resolución del canvas (la resolución
+   * dinámica o la de Ajustes; world/fsr.ts): con FSR 1 de AMD entero (EASU, que reescala siguiendo los
+   * bordes, y RCAS, que afina) o solo con EASU (una pasada: las gráficas más justas). null: no se
+   * reescala y lo que baja es el canvas (en las gafas, que escalan solas).
+   */
+  upscale: UpscaleMode | null;
 }
 
 export const FEATURES: Record<Tier, Features> = {
-  low: { dpr: [0.75, 1], antialias: false, pbr: false, post: false, bloom: false, ao: false, shadows: 0, probe: false, pointLights: false, lightPools: true, skyline: 48, flyerTris: 500, lod: "light", textures: 512, normalMaps: false, avatarFill: true, nexoCity: 0.5, pedestrians: 3, traffic: 8, crowd: 5, residents: 2, rain: 900, ragdolls: 2, springs: 5, talk: 14, shots: 8, carFx: 96, skids: 200, clipFps: 24 },
-  medium: { dpr: [1, 1.5], antialias: true, pbr: true, post: true, bloom: true, ao: false, shadows: 0, probe: false, pointLights: false, lightPools: true, skyline: 96, flyerTris: 900, lod: "light", textures: 512, normalMaps: true, avatarFill: true, nexoCity: 0.75, pedestrians: 5, traffic: 14, crowd: 8, residents: 3, rain: 1600, ragdolls: 3, springs: 12, talk: 20, shots: 12, carFx: 160, skids: 400, clipFps: 30 },
-  high: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: false, shadows: 1024, probe: true, pointLights: true, lightPools: false, skyline: 150, flyerTris: 1800, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 7, traffic: 22, crowd: 12, residents: 4, rain: 3200, ragdolls: 5, springs: 25, talk: 28, shots: 20, carFx: 256, skids: 700, clipFps: 30 },
-  ultra: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: true, shadows: 2048, probe: true, pointLights: true, lightPools: false, skyline: 220, flyerTris: 2700, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 9, traffic: 30, crowd: 16, residents: 6, rain: 4800, ragdolls: 8, springs: 40, talk: 36, shots: 28, carFx: 384, skids: 1024, clipFps: 60 },
+  low: { dpr: [0.75, 1], antialias: false, pbr: false, post: false, bloom: false, ao: false, shadows: 0, probe: false, pointLights: false, lightPools: true, skyline: 48, flyerTris: 500, lod: "light", textures: 512, normalMaps: false, avatarFill: true, nexoCity: 0.5, pedestrians: 3, traffic: 8, crowd: 5, residents: 2, rain: 900, ragdolls: 2, springs: 5, talk: 14, shots: 8, carFx: 96, skids: 200, clipFps: 24, upscale: "easu" },
+  medium: { dpr: [1, 1.5], antialias: true, pbr: true, post: true, bloom: true, ao: false, shadows: 0, probe: false, pointLights: false, lightPools: true, skyline: 96, flyerTris: 900, lod: "light", textures: 512, normalMaps: true, avatarFill: true, nexoCity: 0.75, pedestrians: 5, traffic: 14, crowd: 8, residents: 3, rain: 1600, ragdolls: 3, springs: 12, talk: 20, shots: 12, carFx: 160, skids: 400, clipFps: 30, upscale: "fsr" },
+  high: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: false, shadows: 1024, probe: true, pointLights: true, lightPools: false, skyline: 150, flyerTris: 1800, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 7, traffic: 22, crowd: 12, residents: 4, rain: 3200, ragdolls: 5, springs: 25, talk: 28, shots: 20, carFx: 256, skids: 700, clipFps: 30, upscale: "fsr" },
+  ultra: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: true, shadows: 2048, probe: true, pointLights: true, lightPools: false, skyline: 220, flyerTris: 2700, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 9, traffic: 30, crowd: 16, residents: 6, rain: 4800, ragdolls: 8, springs: 40, talk: 36, shots: 28, carFx: 384, skids: 1024, clipFps: 60, upscale: "fsr" },
 };
 
 /* ------------------------------------------------------------------ */
@@ -228,6 +240,8 @@ function portableClamp(f: Features, xr: boolean): Features {
     skids: xr ? 0 : Math.min(f.skids, 300),
     // En las gafas no hay canvas que grabar; en el móvil, a 24 como mucho.
     clipFps: xr ? 0 : Math.min(f.clipFps, 24),
+    // En las gafas escala el propio visor; en el móvil, el del nivel.
+    upscale: xr ? null : f.upscale,
     lod: f.lod,
   };
 }
@@ -244,6 +258,15 @@ function migratePref(raw: string): QualityPref {
 class GraphicsStore {
   pref: QualityPref = migratePref(loadPref<string>("quality", "auto"));
   ambiencePref: AmbiencePref = loadPref<AmbiencePref>("ambience", "auto");
+  scalePref: ScalePref = SCALE_PREFS.find((p) => p === loadPref<string>("resolution", "auto")) ?? "auto";
+  /**
+   * Con la resolución automática y reescalado: a qué fracción de cada lado del canvas ha bajado el
+   * monitor la escena (1 = entera). Como `dprCap`, cambiarla no avisa a nadie: quien dibuja la lee en
+   * cada imagen (World.tsx, Effects.tsx).
+   */
+  autoScale = 1;
+  /** El reescalado ha fallado en este equipo (world/fsr.ts): desde ahora baja el canvas, como antes. */
+  upscaleBroken = false;
   /** Bajadas automáticas aplicadas por el monitor de rendimiento. */
   private declines = 0;
   /**
@@ -261,8 +284,11 @@ class GraphicsStore {
   inXR = false;
   /** Este equipo puede entrar en VR (lo dice el navegador al arrancar: `setXrCapable`). */
   private xrCapable = false;
-  /** Lo que da `portableClamp` para cada nivel (el mismo objeto cada vez: ver `features`). */
-  private clamped = new Map<string, Features>();
+  /**
+   * Lo que da `portableClamp` para cada nivel, fuera y dentro de la VR (el mismo objeto cada vez: ver
+   * `features`). Sin claves de texto: se lee en cada imagen (World.tsx, Effects.tsx).
+   */
+  private clamped: [Map<Tier, Features>, Map<Tier, Features>] = [new Map(), new Map()];
   private version = 0;
   private listeners = new Set<() => void>();
   private clock: ReturnType<typeof setInterval> | null = null;
@@ -297,9 +323,9 @@ class GraphicsStore {
     const tier = this.tier;
     const f = FEATURES[tier];
     if (!detectGpu().portable && !this.inXR) return f;
-    const key = `${tier}|${this.inXR}`;
-    let c = this.clamped.get(key);
-    if (!c) this.clamped.set(key, (c = portableClamp(f, this.inXR)));
+    const cache = this.clamped[this.inXR ? 1 : 0];
+    let c = cache.get(tier);
+    if (!c) cache.set(tier, (c = portableClamp(f, this.inXR)));
     return c;
   }
 
@@ -330,11 +356,33 @@ class GraphicsStore {
     return this.dprCap ?? f.dpr;
   }
 
+  /** Cómo se reescala aquí (null: no se puede; en las gafas, nunca). */
+  get upscale(): UpscaleMode | null {
+    return this.upscaleBroken || this.inXR ? null : this.features.upscale;
+  }
+
+  /**
+   * A qué fracción de cada lado del canvas se dibuja la escena (world/fsr.ts la lleva luego al canvas
+   * entero): la de Ajustes o, en automático, la que ha puesto el monitor. 1 si aquí no se reescala.
+   */
+  get renderScale(): number {
+    if (!this.upscale) return 1;
+    return this.scalePref === "auto" ? this.autoScale : SCALE_OF[this.scalePref];
+  }
+
+  setScalePref(p: ScalePref) {
+    this.scalePref = p;
+    this.autoScale = 1;
+    savePref("resolution", p);
+    this.bump();
+  }
+
   setPref(p: QualityPref) {
     this.pref = p;
     this.declines = 0;
     this.dprCap = null;
     this.dprRetry = false;
+    this.autoScale = 1;
     this.late.clear();
     savePref("quality", p);
     this.bump();

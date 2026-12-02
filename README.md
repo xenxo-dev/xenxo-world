@@ -179,7 +179,7 @@ El servidor manda a todos el mismo mundo (datos). Cada navegador elige cómo dib
 | Alta | PCs con gráfica dedicada | Sombras, suelo que refleja la plaza, luces de farolas |
 | Ultra | Gráficas potentes (RTX, Radeon RX 6000+, Apple M2+) | Más resolución de sombras y reflejos, oclusión ambiental, más ciudad |
 
-Si los FPS caen, baja un nivel solo. Se puede fijar a mano en *Ajustes → Calidad gráfica*, igual que el ambiente: de día la plaza mediterránea, de noche la ciudad de neón (en automático, según la hora del visitante). Los efectos de los niveles altos se descargan aparte: las gafas y los móviles nunca los bajan.
+Si los FPS caen, primero se dibuja la escena a menos resolución, que [FSR 1 de AMD](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (de código abierto) reescala al tamaño de la pantalla con nitidez, hasta la mitad de cada lado; y si no basta, baja un nivel solo. Las dos cosas se pueden fijar a mano en *Ajustes* (calidad y resolución: 100, 75 o 50 %), igual que el ambiente: de día la plaza mediterránea, de noche la ciudad de neón (en automático, según la hora del visitante). Los efectos de los niveles altos se descargan aparte: las gafas y los móviles nunca los bajan.
 
 ## Desplegar (gratis para empezar)
 
