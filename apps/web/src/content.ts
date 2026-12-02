@@ -34,8 +34,9 @@ export const SOCIALS: Social[] = [
   { id: "tiktok", name: "TikTok", handle: "@xenxo.io", url: "https://www.tiktok.com/@xenxo.io" },
   { id: "instagram", name: "Instagram", handle: "@xenxo.io", url: "https://www.instagram.com/xenxo.io/" },
   { id: "youtube", name: "YouTube", handle: "@xenxoio", url: "https://www.youtube.com/@xenxoio" },
-  // La invitación al servidor (una que no caduca: si se cambia, que tampoco caduque).
-  { id: "discord", name: "Discord", url: "https://discord.gg/GwNTsr3U5" },
+  // La invitación al servidor: no caduca, no tiene tope de usos y entra por #bienvenida. Si se
+  // cambia, que la nueva tampoco caduque (las de Discord caducan a los 7 o 30 días si no se dice).
+  { id: "discord", name: "Discord", url: "https://discord.gg/GsPVC736Dx" },
 ];
 
 export interface Solution {
