@@ -41,7 +41,7 @@ La excepción son las texturas generadas con IA (abajo), que tienen su propia no
   [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) de AMD, portados a WebGL
   desde `ffx_fsr1.h` (v1.20210629). © 2021 Advanced Micro Devices, Inc., con licencia MIT: su aviso va
   entero en el propio archivo y hay que mantenerlo.
-- **Tipografías**: Space Grotesk (titulares y carteles), Inter (texto), IBM Plex Mono (datos técnicos) y Tilt Neon de Andy Clymer (rótulos de neón), todas con licencia SIL Open Font License y empaquetadas con la web (sin CDN).
+- **Tipografías**: Space Grotesk (titulares, carteles y el logo: la «x» de su Bold, en `tools/icons/make.py`), Inter (texto), IBM Plex Mono (datos técnicos) y Tilt Neon de Andy Clymer (rótulos de neón), todas con licencia SIL Open Font License y empaquetadas con la web (sin CDN).
 
 ## Generado con IA
 

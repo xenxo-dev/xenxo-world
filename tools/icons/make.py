@@ -1,63 +1,136 @@
 """
-Iconos de la app (PWA) a partir del mismo dibujo que favicon.svg: una X neón sobre noche.
-Se generan, no se editan:
+El logo de xenxo como icono: la x de la marca (la «x» minúscula de Space Grotesk Bold, la letra
+de los títulos) en neón, de casi blanco arriba a la izquierda al cian de la marca abajo a la
+derecha, con su resplandor, sobre noche. De aquí salen favicon.svg y los iconos de la app (PWA);
+se generan, no se editan:
 
   python3 tools/icons/make.py
+
+El mismo dibujo, a 1024 px, es el icono del servidor de Discord.
 """
 from __future__ import annotations
 
 import os
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-OUT = os.path.join(ROOT, "apps", "web", "public", "icons")
-BG = (11, 13, 31)
-NEON = (34, 211, 238)
+PUBLIC = os.path.join(ROOT, "apps", "web", "public")
+OUT = os.path.join(PUBLIC, "icons")
 SS = 4  # supermuestreo para bordes suaves
 
+# La «x» de Space Grotesk Bold (OFL, la que va empaquetada con @fontsource), en unidades de la
+# fuente (1000 por eme, y hacia arriba). Es un polígono: el glifo no tiene curvas.
+X = [
+    (26, 0), (206, 250), (28, 496), (174, 496), (287, 331), (305, 331), (418, 496),
+    (564, 496), (386, 250), (566, 0), (418, 0), (305, 167), (287, 167), (174, 0),
+]
+X_BOX = (26, 0, 566, 496)  # izquierda, abajo, derecha, arriba
 
-def draw(size: int, *, rounded: bool, inset: float) -> Image.Image:
+# Colores de la marca (apps/web/src/index.css): neón #36d9ff y neón suave #9beaff; la noche, en
+# degradado desde el centro.
+NIGHT = [(0.0, (22, 32, 63)), (0.6, (10, 15, 34)), (1.0, (4, 6, 13))]
+FACE = [(0.0, (233, 252, 255)), (0.45, (155, 234, 255)), (1.0, (54, 217, 255))]
+NEON = (54, 217, 255)
+
+
+def x_points(size: float, width: float) -> list[tuple[float, float]]:
+    """La x centrada en un cuadrado de `size`, ocupando `width` (fracción) de su ancho."""
+    x0, y0, x1, y1 = X_BOX
+    k = size * width / (x1 - x0)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return [(size / 2 + (x - cx) * k, size / 2 - (y - cy) * k) for x, y in X]
+
+
+def ramp(stops: list[tuple[float, tuple[int, int, int]]], channel: int) -> list[int]:
+    """Tabla de 256 valores de un canal: el degradado por tramos entre las paradas."""
+    out = []
+    for i in range(256):
+        t = i / 255
+        for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+            if t <= t1:
+                u = (t - t0) / (t1 - t0) if t1 > t0 else 0
+                out.append(round(c0[channel] + (c1[channel] - c0[channel]) * u))
+                break
+    return out
+
+
+def paint(gray: Image.Image, stops) -> Image.Image:
+    """Pinta una imagen en grises (0..255) con el degradado de `stops`."""
+    return Image.merge("RGB", [gray.point(ramp(stops, c)) for c in range(3)])
+
+
+def draw(size: int, *, rounded: bool, width: float) -> Image.Image:
     s = size * SS
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    radius = int(s * 0.25) if rounded else 0
-    d.rounded_rectangle((0, 0, s - 1, s - 1), radius=radius, fill=BG + (255,))
-    # Resplandor suave detrás de la X
-    glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    g = ImageDraw.Draw(glow)
-    a, b = s * inset, s * (1 - inset)
-    w = int(s * 0.125)
-    for p, q in (((a, a), (b, b)), ((b, a), (a, b))):
-        g.line((p, q), fill=NEON + (150,), width=int(w * 1.9))
-    glow = glow.filter(ImageFilter.GaussianBlur(s * 0.05))
-    img.alpha_composite(glow)
-    if rounded:  # que el resplandor no salga de las esquinas redondeadas
-        mask = Image.new("L", (s, s), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, s - 1, s - 1), radius=radius, fill=255)
-        img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", (s, s), 0), mask))
-    d = ImageDraw.Draw(img)
-    for p, q in (((a, a), (b, b)), ((b, a), (a, b))):
-        d.line((p, q), fill=NEON + (255,), width=w)
-        for c in (p, q):  # puntas redondas
-            d.ellipse((c[0] - w / 2, c[1] - w / 2, c[0] + w / 2, c[1] + w / 2), fill=NEON + (255,))
+    # noche: degradado radial, algo por encima del centro
+    radial = Image.radial_gradient("L").resize((s * 2, s * 2), Image.BICUBIC)
+    radial = radial.crop((s // 2, int(s * 0.58), s // 2 + s, int(s * 0.58) + s))
+    img = paint(radial, NIGHT).convert("RGBA")
+    # halo suave de neón detrás de la letra
+    halo = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(halo).ellipse((s * 0.18, s * 0.2, s * 0.82, s * 0.8), fill=40)
+    halo = halo.filter(ImageFilter.GaussianBlur(s * 0.1))
+    img = Image.composite(Image.new("RGBA", (s, s), NEON + (255,)), img, halo)
+    pts = x_points(s, width)
+    # resplandor de la x
+    glow = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(glow).polygon(pts, fill=165)
+    glow = glow.filter(ImageFilter.GaussianBlur(s * 0.03))
+    img = Image.composite(Image.new("RGBA", (s, s), NEON + (255,)), img, glow)
+    # la x: degradado en diagonal, de arriba a la izquierda a abajo a la derecha
+    v = Image.linear_gradient("L").resize((s, s))
+    diagonal = ImageChops.add(v, v.transpose(Image.Transpose.ROTATE_90), scale=2.0)
+    face = paint(diagonal, FACE).convert("RGBA")
+    mask = Image.new("L", (s, s), 0)
+    ImageDraw.Draw(mask).polygon(pts, fill=255)
+    img = Image.composite(face, img, mask)
+    if rounded:  # esquinas redondeadas: lo de fuera, transparente
+        corners = Image.new("L", (s, s), 0)
+        ImageDraw.Draw(corners).rounded_rectangle((0, 0, s - 1, s - 1), radius=int(s * 0.25), fill=255)
+        img.putalpha(corners)
     return img.resize((size, size), Image.LANCZOS)
+
+
+def favicon() -> str:
+    """El mismo dibujo en SVG, a 32 x 32: la x algo más grande, que en una pestaña se ve a 16 px."""
+    path = "M" + " ".join(f"{x:.2f} {y:.2f}" for x, y in x_points(32, 0.64)) + "Z"
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        "<defs>"
+        '<radialGradient id="n" cx="50%" cy="42%" r="75%">'
+        '<stop offset="0" stop-color="#16203f"/><stop offset=".6" stop-color="#0a0f22"/>'
+        '<stop offset="1" stop-color="#04060d"/></radialGradient>'
+        '<linearGradient id="x" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0" stop-color="#e9fcff"/><stop offset=".45" stop-color="#9beaff"/>'
+        '<stop offset="1" stop-color="#36d9ff"/></linearGradient>'
+        '<filter id="g" x="-50%" y="-50%" width="200%" height="200%">'
+        '<feGaussianBlur stdDeviation=".9"/></filter>'
+        "</defs>"
+        '<rect width="32" height="32" rx="8" fill="url(#n)"/>'
+        f'<path d="{path}" fill="#36d9ff" opacity=".6" filter="url(#g)"/>'
+        f'<path d="{path}" fill="url(#x)"/>'
+        "</svg>\n"
+    )
 
 
 def main() -> None:
     os.makedirs(OUT, exist_ok=True)
     out = {
-        "icon-192.png": draw(192, rounded=True, inset=0.28),
-        "icon-512.png": draw(512, rounded=True, inset=0.28),
-        # Maskable: a sangre, con la X dentro de la zona segura (el sistema recorta la forma).
-        "icon-maskable-512.png": draw(512, rounded=False, inset=0.34),
+        "icon-192.png": draw(192, rounded=True, width=0.56),
+        "icon-512.png": draw(512, rounded=True, width=0.56),
+        # Maskable: a sangre, con la x dentro de la zona segura (el sistema recorta la forma).
+        "icon-maskable-512.png": draw(512, rounded=False, width=0.44),
         # iOS redondea solo y no admite transparencia.
-        "apple-touch-icon.png": draw(180, rounded=False, inset=0.3).convert("RGB"),
+        "apple-touch-icon.png": draw(180, rounded=False, width=0.52).convert("RGB"),
     }
     for name, im in out.items():
         path = os.path.join(OUT, name)
         im.save(path, optimize=True)
         print(path, os.path.getsize(path) // 1024, "KB")
+    path = os.path.join(PUBLIC, "favicon.svg")
+    with open(path, "w") as f:
+        f.write(favicon())
+    print(path)
 
 
 if __name__ == "__main__":
