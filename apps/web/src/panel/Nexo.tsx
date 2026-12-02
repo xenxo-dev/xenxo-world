@@ -8,6 +8,7 @@ import { refreshProjects, useProjects } from "../net/projects";
 import { travel } from "../net/session";
 import { fitsHere, visitorDevice } from "../games/device";
 import { gameName, openGame } from "../games/state";
+import { CommunityBlock } from "./Community";
 import { JamBlock } from "./Jam";
 import { MeetupBlock } from "./Meetup";
 import { useRoles } from "./Moderation";
@@ -74,6 +75,7 @@ export function NexoSection({ onEnter, onCreate }: { onEnter: () => void; onCrea
       </section>
       <MeetupBlock onEnter={onEnter} />
       <JamBlock />
+      <CommunityBlock />
       <Block title={t("nav.nexo")}>
         <p className="-mt-2 mb-5 max-w-prose text-[15px] leading-relaxed text-soft">{t("nexo.intro")}</p>
         <h3 className="meta mb-3 text-xs uppercase tracking-[0.14em] text-muted">{t("nexo.districts")}</h3>

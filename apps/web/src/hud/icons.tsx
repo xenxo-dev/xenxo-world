@@ -280,3 +280,44 @@ export function ShareIcon({ className = "h-4 w-4" }: { className?: string }) {
     </svg>
   );
 }
+
+/** Vídeo corto en vertical: un móvil con el triángulo de reproducir (la comunidad: TikTok). */
+export function ShortVideoIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+      <path d="M10.5 9.5v5l4-2.5z" />
+    </svg>
+  );
+}
+
+/** Cámara de fotos (la comunidad: Instagram). */
+export function CameraIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.7l1.6-2.5h6.4L16.8 7h2.7A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </svg>
+  );
+}
+
+/** Pantalla con su pie y el triángulo de reproducir (la comunidad: YouTube). */
+export function ScreenPlayIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <rect x="2.5" y="4" width="19" height="12.5" rx="1.5" />
+      <path d="M8.5 20.5h7M12 16.5v4" />
+      <path d="M10.5 7.75v5l4-2.5z" />
+    </svg>
+  );
+}
+
+/** Dos bocadillos de conversación (la comunidad: Discord). */
+export function ChatIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <path d="M14.5 10.5V5A1.5 1.5 0 0 0 13 3.5H4.5A1.5 1.5 0 0 0 3 5v5.5A1.5 1.5 0 0 0 4.5 12H5v3l3.5-3H13a1.5 1.5 0 0 0 1.5-1.5z" />
+      <path d="M17.5 8H19a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 1-1.5 1.5h-.5v3l-3.5-3H11a1.5 1.5 0 0 1-1.5-1.5v-.5" />
+    </svg>
+  );
+}

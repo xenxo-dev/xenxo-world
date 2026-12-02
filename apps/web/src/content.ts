@@ -16,6 +16,28 @@ export const NPM_PUBLISHED = false;
 
 type Text = Record<Lang, string>;
 
+/**
+ * Las redes de xenxo: el apartado «Comunidad» de la portada (panel/Community.tsx). Solo son enlaces
+ * que abre quien los pulsa: la web no carga nada de ellas (ni scripts, ni imágenes, ni contadores de
+ * seguidores), como pide la regla de no hablar con terceros. Sin `url`, sale como «Próximamente».
+ */
+export interface Social {
+  id: "tiktok" | "instagram" | "youtube" | "discord";
+  /** El nombre de la red, tal cual (es su marca: no se traduce). */
+  name: string;
+  /** La cuenta en esa red; sin ella (Discord), «Únete al servidor». */
+  handle?: string;
+  url: string | null;
+}
+
+export const SOCIALS: Social[] = [
+  { id: "tiktok", name: "TikTok", handle: "@xenxo.io", url: "https://www.tiktok.com/@xenxo.io" },
+  { id: "instagram", name: "Instagram", handle: "@xenxo.io", url: "https://www.instagram.com/xenxo.io/" },
+  { id: "youtube", name: "YouTube", handle: "@xenxoio", url: "https://www.youtube.com/@xenxoio" },
+  // TODO(pencho): el enlace de invitación del servidor (uno que no caduque).
+  { id: "discord", name: "Discord", url: null },
+];
+
 export interface Solution {
   title: Text;
   summary: Text;
