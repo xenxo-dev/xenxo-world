@@ -620,6 +620,11 @@ export const GhostWireSchema = z.object({
   gates: z.array(z.number().int().min(0).max(GHOST_MAX_MS)).max(256),
   d: z.array(z.number().int().min(-GHOST_DELTA_MAX).max(GHOST_DELTA_MAX)).max(GHOST_MAX_FRAMES * GHOST_STRIDE),
 });
+/**
+ * ¿Dónde está alguien de este lugar? Para ir a su lado aunque esté a más de 70 m, que es hasta donde
+ * llegan las poses: «Ir» en «Quién está aquí» e «Ir con» de los amigos. Responde LOCATED.
+ */
+export const LocateMsg = envelope("LOCATE", z.object({ session_id: z.string().min(1).max(64) }));
 /** El fantasma de esta semana de una carrera (la de `owner`, como en su ROUND). Contesta GHOST. */
 export const GhostGetMsg = envelope("GHOST_GET", z.object({ owner: z.string().min(1).max(64), race: ActivityId }));
 /**
@@ -791,6 +796,7 @@ export const ClientMessage = z.discriminatedUnion("type", [
   NpcHostingMsg,
   GhostGetMsg,
   GhostPutMsg,
+  LocateMsg,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -1048,6 +1054,8 @@ export const GhostMsg = envelope(
     lap: GhostWireSchema.optional(),
   }),
 );
+/** Dónde está alguien de este lugar (contesta a LOCATE): su cabeza en su última pose. */
+export const LocatedMsg = envelope("LOCATED", z.object({ session_id: z.string(), p: Vec3 }));
 /** Marcador (los 10 primeros): tiempo en ms en las carreras; fecha en la que se completó, en las búsquedas. */
 export const ScoresMsg = envelope(
   "SCORES",
@@ -1231,6 +1239,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   NpcHitEventMsg,
   NpcPairEventMsg,
   GhostMsg,
+  LocatedMsg,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 

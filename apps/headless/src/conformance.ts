@@ -1763,6 +1763,112 @@ await scenario("fantasma del n.º 1 de la semana: quien hace con su cuenta el me
   g.close();
 }, 120_000);
 
+await scenario("amigos: se pide amistad por número de jugador (sin ver el nombre de quien aún no acepta); se acepta, o se rechaza sin que se sepa; la sesión lleva `fr` y, al entrar en un lugar, los amigos ven cuál (salvo si se oculta); va en la exportación, se quita y no sobrevive al borrar la cuenta", async () => {
+  const mk = async (name: string) => {
+    const api = new Api(baseUrl);
+    await api.register(name);
+    const me = await api.call<{ player_no: number }>("GET", "/me");
+    assert(me.ok, "/me");
+    return { api, no: me.data.player_no, name };
+  };
+  const tag = randomUUID().slice(0, 5);
+  const a = await mk(`conf amiga ${tag}`);
+  const b = await mk(`conf amigo ${tag}`);
+  const c = await mk(`conf otra ${tag}`);
+  type View = {
+    friends: { player_no: number; name: string; place: { chunk_id: string } | null }[];
+    incoming: { player_no: number; name: string | null }[];
+    outgoing: { player_no: number; name: string | null }[];
+    hidden: boolean;
+  };
+  const view = async (x: typeof a) => {
+    const r = await x.api.call<View>("GET", "/me/friends");
+    assert(r.ok, `GET /me/friends: ${JSON.stringify(r)}`);
+    return r.data;
+  };
+
+  const none = await a.api.call("POST", "/me/friends", { player_no: 99_999_999 });
+  assert(!none.ok && none.error === "no_player", "a un número que no es de nadie, no");
+  const own = await a.api.call("POST", "/me/friends", { player_no: a.no });
+  assert(!own.ok && own.error === "self", "a una misma, no");
+  const ask = await a.api.call<{ state: string }>("POST", "/me/friends", { player_no: b.no });
+  assert(ask.ok && ask.data.state === "pending", "pedida");
+  assert((await view(a)).outgoing.some((r) => r.player_no === b.no && r.name === null), "en las que he hecho va su número, sin su nombre (pedir no sirve para sacar nombres)");
+
+  // b la ve (también en su sesión: friends_in) y la acepta: amigos, y su sesión nueva lleva fr.
+  const sess = await b.api.call<{ user: { friends_in?: number } }>("POST", "/me/session");
+  assert(sess.ok && sess.data.user.friends_in === 1, "la sesión dice que hay una petición esperando");
+  assert((await view(b)).incoming.some((r) => r.player_no === a.no && r.name === a.name), "quien la recibe ve el nombre y el número de quien la pide");
+  const acc = await b.api.call<{ token: string; principal: { fr?: number } }>("POST", `/me/friends/${a.no}/accept`);
+  assert(acc.ok && acc.data.principal.fr === 1, "al aceptar, sesión nueva con fr");
+  b.api.token = acc.data.token;
+  assert((await view(a)).friends.some((f) => f.player_no === b.no && f.name === b.name && f.place === null), "amigos; aún no ha entrado en ningún lugar");
+
+  // b entra en la plaza: a lo ve allí.
+  const cb = await XenxoClient.connect({ baseUrl, chunkId: PLACES.plaza, token: b.api.token });
+  let where: string | undefined;
+  for (let i = 0; i < 20 && !where; i++) {
+    await sleep(150);
+    where = (await view(a)).friends.find((f) => f.player_no === b.no)?.place?.chunk_id;
+  }
+  assert(where === PLACES.plaza, `al entrar en un lugar, sus amigos ven cuál (${where})`);
+  // Lo oculta: ya no se ve, y su sesión nueva no lleva fr (al viajar no se apunta nada).
+  const hide = await b.api.call<{ token: string; principal: { fr?: number } }>("PUT", "/me/friends/presence", { hidden: true });
+  assert(hide.ok && hide.data.principal.fr === undefined, "ocultarlo: sesión sin fr");
+  assert((await view(a)).friends.find((f) => f.player_no === b.no)?.place === null, "ya no se ve dónde está");
+  cb.close();
+
+  // c le pide a a, a la rechaza y c la repite: le dice «pendiente» y a no la vuelve a ver (no se sabe que se rechazó).
+  assert((await c.api.call("POST", "/me/friends", { player_no: a.no })).ok, "c pide");
+  assert((await a.api.call("POST", `/me/friends/${c.no}/decline`)).ok, "a rechaza");
+  const again = await c.api.call<{ state: string }>("POST", "/me/friends", { player_no: a.no });
+  assert(again.ok && again.data.state === "pending" && !(await view(a)).incoming.some((r) => r.player_no === c.no), "rechazada: repetirla no molesta (y no se dice)");
+
+  const exp = await a.api.call<{ friends: { friends: { player_no: number }[] } }>("GET", "/me/export");
+  assert(exp.ok && exp.data.friends.friends.some((f) => f.player_no === b.no), "va en la exportación de sus datos");
+  assert((await a.api.call("DELETE", `/me/friends/${b.no}`)).ok && (await view(b)).friends.length === 0, "quitar: los dos dejan de serlo");
+
+  assert((await c.api.call("POST", "/me/friends", { player_no: b.no })).ok, "c pide a b");
+  assert((await c.api.call("DELETE", "/me")).ok, "borrar la cuenta de c");
+  assert(!(await view(b)).incoming.some((r) => r.player_no === c.no), "borrada la cuenta, sus peticiones también");
+  await a.api.call("DELETE", "/me");
+  await b.api.call("DELETE", "/me");
+});
+
+await scenario("localizar a alguien (LOCATE): dónde está alguien del mismo lugar aunque esté a más de 70 m (para ir a su lado); a quien no está, no; una vez por segundo; en el nexo, nada", async () => {
+  const chunkId = "c_1_0";
+  const a = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-loc-a" });
+  const b = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-loc-b" });
+  a.pose([-100, 1.6, -100], 0);
+  for (let i = 0; i < 4; i++) {
+    b.pose([90, 1.6, 90], 0);
+    await sleep(250);
+  }
+  const target = b.welcome.session_id;
+  const id1 = randomUUID();
+  const got = a.next("LOCATED", (m) => m.payload.session_id === target, 3000);
+  a.sendRaw(msg("LOCATE", { session_id: target }, { id: id1 }));
+  const p = (await got).payload.p;
+  assert(Math.abs(p[0] - 90) < 0.5 && Math.abs(p[2] - 90) < 0.5, `contesta con su sitio (${p.join(", ")})`);
+  const id2 = randomUUID();
+  const fast = a.next("ERROR", (m) => m.payload.ref === id2, 3000);
+  a.sendRaw(msg("LOCATE", { session_id: target }, { id: id2 }));
+  assert((await fast).payload.code === "rate_limited", "una vez por segundo");
+  await sleep(1100);
+  const id3 = randomUUID();
+  const nobody = a.next("ERROR", (m) => m.payload.ref === id3, 3000);
+  a.sendRaw(msg("LOCATE", { session_id: "nadie-aqui" }, { id: id3 }));
+  assert((await nobody).payload.code === "not_found", "a quien no está en el lugar, no");
+  a.close();
+  b.close();
+  const n = await XenxoClient.connect({ baseUrl, chunkId: PLACES.nexo, displayName: "conf-loc-n" });
+  const id4 = randomUUID();
+  const solo = n.next("ERROR", (m) => m.payload.ref === id4, 3000);
+  n.sendRaw(msg("LOCATE", { session_id: "alguien" }, { id: id4 }));
+  assert((await solo).payload.code === "forbidden", "en el nexo (se va a solas), no");
+  n.close();
+});
+
 await scenario("juegos de pillar: los corros del sistema (pilla-pilla en Vertical, infección en Cero); en uno de prueba, quedarse en el corro forma la ronda (pasar por encima no), empieza a la hora del servidor, quien la lleva espera, el toque cuenta solo de cerca y sin devolución, quien sale de la zona se queda fuera, a quien llega se le cuenta lo que hay en juego y gana quien menos la llevó, con su punto en el marcador", async () => {
   // Los del sistema, con su corro (tag@1) y su marcador de puntos de la semana.
   for (const [chunkId, id, mode] of [["c_-1_1", "pilla", "tag"], ["c_-1_-1", "infeccion", "infection"]] as const) {

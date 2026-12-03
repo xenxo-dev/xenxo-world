@@ -38,6 +38,7 @@ import { isSystemAsset } from "./assets";
 import type { DistrictSubmission } from "@xenxo/protocol";
 import { BADGES, badgeInfo } from "./badges";
 import { MEETUP_MAX_OPEN, MEETUP_SCHEMA, readMeetup, type Meetup } from "./meetups";
+import { Friends, FRIENDS_SCHEMA, type FriendsView, type FriendState } from "./friends";
 import { badJamDates, JAM_SCHEMA, jamPhase, jamRanking, jamText, jamTime, MAX_ENTRIES_PER_USER, validJamSlug, type Jam, type JamResult } from "./jam";
 import type { GameManifest } from "@xenxo/protocol";
 import {
@@ -135,6 +136,10 @@ export type UserRow = {
   session_epoch?: number;
   /** Inventario de armas (§9 octies ter): ids separados por comas, sin la pipa (la tiene todo el mundo). */
   weapons?: string;
+  /** Amigos (friends.ts): si oculta a sus amigos dónde está (1), cuántos tiene y cuántas peticiones le esperan. */
+  presence_hidden?: number;
+  friends_n?: number;
+  friends_in?: number;
 };
 
 export type PublicProject = {
@@ -282,6 +287,8 @@ export class Directory extends DurableObject<Env> {
     // Jams: convocatorias, juegos apuntados y votos (ver jam.ts).
     this.sql.exec(JAM_SCHEMA);
     this.sql.exec(MEETUP_SCHEMA);
+    // Amigos (friends.ts): parejas, peticiones y el último lugar de quien tiene amigos.
+    this.sql.exec(FRIENDS_SCHEMA);
     // Insignias de las actividades (badges.ts): las comprueba el Worker con los distritos.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS badges (user_id TEXT NOT NULL, badge_id TEXT NOT NULL, earned_at INTEGER NOT NULL, PRIMARY KEY (user_id, badge_id));
@@ -341,6 +348,8 @@ export class Directory extends DurableObject<Env> {
     if (!ucols.includes("session_epoch")) this.sql.exec("ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0");
     // Migración: inventario de armas (§9 octies ter; lo llenan los cofres de Vertical).
     if (!ucols.includes("weapons")) this.sql.exec("ALTER TABLE users ADD COLUMN weapons TEXT NOT NULL DEFAULT ''");
+    // Migración: amigos (friends.ts): ocultar a los amigos dónde está.
+    if (!ucols.includes("presence_hidden")) this.sql.exec("ALTER TABLE users ADD COLUMN presence_hidden INTEGER NOT NULL DEFAULT 0");
     // Los avatares de serie se vuelven a forjar de vez en cuando (avatar-presets-renamed.json, lo escribe
     // tools/avatars/pack_avatars.py): quien llevaba uno pasa al mismo personaje, el nuevo.
     for (const [from, to] of Object.entries(renamedPresets as Record<string, string>)) {
@@ -835,7 +844,13 @@ export class Directory extends DurableObject<Env> {
   user(id: string): UserRow | null {
     return (
       this.sql
-        .exec<UserRow>("SELECT id, display_name, avatar_hash, avatar_format, created_at, player_no, session_epoch, weapons FROM users WHERE id = ?", id)
+        .exec<UserRow>(
+          `SELECT id, display_name, avatar_hash, avatar_format, created_at, player_no, session_epoch, weapons, presence_hidden,
+             (SELECT COUNT(*) FROM friends WHERE a = users.id OR b = users.id) AS friends_n,
+             (SELECT COUNT(*) FROM friend_requests WHERE to_id = users.id AND status = 'pending') AS friends_in
+           FROM users WHERE id = ?`,
+          id,
+        )
         .toArray()[0] ?? null
     );
   }
@@ -1108,6 +1123,8 @@ export class Directory extends DurableObject<Env> {
       moderator_since: this.sql.exec<{ added_at: number }>("SELECT added_at FROM moderators WHERE user_id = ?", id).toArray()[0]?.added_at ?? null,
       // Tu distrito de la comunidad (su ficha, con el contacto que pusiste, y su estado).
       community_district: this.myDistrict(id),
+      // Amigos: con quién, las peticiones y el último lugar en el que entraste (si tienes amigos).
+      friends: this.friends.exportOf(id),
     });
   }
 
@@ -1154,6 +1171,7 @@ export class Directory extends DurableObject<Env> {
       this.sql.exec("DELETE FROM moderators WHERE user_id = ?", id);
       this.sql.exec("DELETE FROM badges WHERE user_id = ?", id);
       this.sql.exec("DELETE FROM badge_checks WHERE user_id = ?", id);
+      this.friends.purge(id);
       this.sql.exec("DELETE FROM users WHERE id = ?", id);
     });
     return ok({ orphanHashes, projects, agents, community });
@@ -1170,6 +1188,8 @@ export class Directory extends DurableObject<Env> {
       this.sql.exec("DELETE FROM moderation_log WHERE ts < ?", now - 5 * 365 * 86_400_000);
       // Los contadores de visitas: medio año.
       this.sql.exec("DELETE FROM stats WHERE day < ?", statsDay(now - STATS_KEEP_DAYS * 86_400_000));
+      // Amigos: el último lugar, a las 24 h; las peticiones caducadas o rechazadas hace tiempo.
+      this.friends.cleanup(now);
     } finally {
       await this.ctx.storage.setAlarm(Date.now() + CLEANUP_EVERY_MS);
     }
@@ -1987,6 +2007,67 @@ export class Directory extends DurableObject<Env> {
     if (!u) return "la cuenta no existe";
     if (u.created_at >= Math.max(j.ends_at, Date.now() - 86_400_000)) return "para votar, la cuenta tiene que ser anterior a la votación o tener más de un día";
     return null;
+  }
+
+  /* --- Amigos (friends.ts) -------------------------------------------------------------------- */
+
+  private friendsDb: Friends | null = null;
+  private get friends(): Friends {
+    return (this.friendsDb ??= new Friends(this.sql));
+  }
+
+  /** La cuenta con ese número de jugador (para pedir amistad, contestar o quitarla). */
+  private byPlayerNo(raw: unknown): string | null {
+    const no = typeof raw === "number" ? raw : typeof raw === "string" && /^\d{1,9}$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isInteger(no) || no < 0) return null;
+    return this.sql.exec<{ id: string }>("SELECT id FROM users WHERE player_no = ?", no).toArray()[0]?.id ?? null;
+  }
+
+  friendsView(id: string): Result<FriendsView> {
+    if (!this.user(id)) return fail(404, "not_found", "la cuenta no existe");
+    return ok(this.friends.view(id, Date.now()));
+  }
+
+  /** Pedir amistad por número de jugador. Devuelve en qué queda y la cuenta (para una sesión nueva). */
+  friendRequest(id: string, playerNo: unknown): Result<{ state: FriendState; user: UserRow }> {
+    const to = this.byPlayerNo(playerNo);
+    if (!to) return fail(404, "no_player", "no hay nadie con ese número");
+    const r = this.friends.request(id, to, Date.now());
+    if (r === "self") return fail(400, "self", "no puedes pedirte amistad a ti");
+    if (r === "too_many_friends") return fail(409, "too_many_friends", "has llegado al máximo de amigos");
+    if (r === "too_many_requests") return fail(429, "too_many_requests", "tienes demasiadas peticiones sin contestar");
+    if (r === "inbox_full") return fail(409, "inbox_full", "esa persona tiene demasiadas peticiones sin contestar");
+    return ok({ state: r, user: this.user(id)! });
+  }
+
+  /** Aceptar o rechazar una petición recibida. */
+  friendAnswer(id: string, playerNo: unknown, accept: boolean): Result<{ user: UserRow }> {
+    const from = this.byPlayerNo(playerNo);
+    if (!from) return fail(404, "no_player", "no hay nadie con ese número");
+    const r = this.friends.answer(id, from, accept, Date.now());
+    if (r === "too_many_friends") return fail(409, "too_many_friends", "una de las dos cuentas ha llegado al máximo de amigos");
+    if (r !== true) return fail(404, "no_request", "esa persona no te ha pedido amistad");
+    return ok({ user: this.user(id)! });
+  }
+
+  /** Dejar de ser amigos o retirar una petición hecha. */
+  friendRemove(id: string, playerNo: unknown): Result<{ user: UserRow }> {
+    const other = this.byPlayerNo(playerNo);
+    if (!other || !this.friends.remove(id, other)) return fail(404, "not_found", "no sois amigos ni hay petición");
+    return ok({ user: this.user(id)! });
+  }
+
+  /** Ocultar a los amigos dónde estoy (o volver a enseñarlo). */
+  friendHidden(id: string, hidden: unknown): Result<{ user: UserRow }> {
+    if (typeof hidden !== "boolean") return fail(400, "bad_message", "hidden tiene que ser true o false");
+    if (!this.user(id)) return fail(404, "not_found", "la cuenta no existe");
+    this.friends.setHidden(id, hidden);
+    return ok({ user: this.user(id)! });
+  }
+
+  /** Ha entrado en un lugar (lo apunta el Worker solo para quien tiene amigos: `Principal.fr`). */
+  seen(id: string, chunkId: string) {
+    this.friends.seen(id, chunkId, Date.now());
   }
 
   /* --- Quedadas (meetups.ts) ------------------------------------------------------------------ */

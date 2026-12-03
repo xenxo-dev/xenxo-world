@@ -22,6 +22,10 @@ export interface User {
   player_no?: number | null;
   /** Sus armas (§9 octies ter): ids separados por comas, sin la pipa (la tiene todo el mundo). */
   weapons?: string;
+  /** Amigos (net/friends.ts): cuántos tiene, cuántas peticiones le esperan y si oculta dónde está (1). */
+  friends_n?: number;
+  friends_in?: number;
+  presence_hidden?: number;
 }
 
 export interface Project {

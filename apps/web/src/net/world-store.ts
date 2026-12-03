@@ -10,6 +10,7 @@ import { people, PEOPLE_REF } from "./people-store";
 import { sandbox, SANDBOX_REF } from "./sandbox";
 import { tag, TAG_REF } from "./tag-store";
 import { GHOST_REF } from "./ghost-record";
+import { LOCATE_REF, locateBus } from "./locate-bus";
 
 /** Ref de los mensajes de la gente de las ciudades (npc-store.ts): sus errores no van al chat. */
 export const NPC_REF = "npc-";
@@ -294,6 +295,9 @@ class WorldStore {
         this.clock.sample(m.payload.now, performance.now());
         tag.apply(m.payload, this.sessionId);
         break;
+      case "LOCATED":
+        locateBus.onLocated?.(m.payload);
+        break;
       case "PROGRESS":
       case "COLLECTED":
       case "RACE":
@@ -313,7 +317,7 @@ class WorldStore {
           activity.apply(m);
           break;
         }
-        if (m.payload.ref?.startsWith(PEOPLE_REF) || m.payload.ref?.startsWith(NPC_REF) || m.payload.ref?.startsWith(TAG_REF) || m.payload.ref?.startsWith(GHOST_REF)) break;
+        if (m.payload.ref?.startsWith(PEOPLE_REF) || m.payload.ref?.startsWith(NPC_REF) || m.payload.ref?.startsWith(TAG_REF) || m.payload.ref?.startsWith(GHOST_REF) || m.payload.ref?.startsWith(LOCATE_REF)) break;
         // Cerrado por moderación mientras se estaba dentro (interruptores de emergencia): se apunta
         // para que el chat o la zona de pruebas lo enseñen sin esperar a volver a entrar.
         if ((m.payload.detail as { reason?: string } | undefined)?.reason === "closed") {

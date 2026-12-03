@@ -29,6 +29,11 @@ export interface Principal {
    */
   w?: string[];
   /**
+   * Personas con amigos que no les ocultan dónde están (friends.ts): al entrar en un lugar, el
+   * Worker apunta cuál es para que lo vean. Sin esto, no se pregunta al Directory en cada viaje.
+   */
+  fr?: 1;
+  /**
    * Agentes de una parcela: solo construyen en este chunk, dentro de este rectángulo, y lo que
    * hacen es del proyecto (`owner`, `prj_<id>`), no de la clave: revocarla no borra lo construido.
    */

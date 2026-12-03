@@ -193,6 +193,23 @@ function countEntry(env: Env, ctx: ExecutionContext, p: Principal, chunkId: stri
 }
 
 /**
+ * Amigos (friends.ts): quien tiene amigos y no les oculta dónde está ha entrado en un lugar. Va con
+ * el pase o el WebSocket que ya se piden (sin petición nueva de la web), y solo con `fr` en la
+ * sesión: sin amigos, ni se pregunta al Directory.
+ */
+function notePresence(env: Env, ctx: ExecutionContext, p: Principal, chunkId: string) {
+  if (p.kind !== "user" || !p.fr) return;
+  const uid = p.sub.replace(/^usr_/, "");
+  ctx.waitUntil(
+    directory(env)
+      .seen(uid, chunkId)
+      .catch((e) => {
+        if (isCapacityError(e)) throw e;
+      }),
+  );
+}
+
+/**
  * Lo del embudo que trae una petición que ya se hace (la web lo guarda hasta entonces: net/funnel.ts):
  * `race=1`, la primera carrera terminada en ese navegador, y `clips=<n>`, los clips compartidos.
  */
@@ -1114,6 +1131,8 @@ async function userToken(u: UserRow, env: Env, authAt = Date.now()) {
   // Su inventario de armas (§9 octies ter): lo lee el distrito con armas sin preguntar a nadie.
   const w = (u.weapons ?? "").split(",").filter((x) => isWeaponId(x) && x !== WEAPON_DEFAULT);
   if (w.length) p.w = w;
+  // Con amigos y sin ocultarles dónde está: al entrar en un lugar se apunta cuál (friends.ts).
+  if ((u.friends_n ?? 0) > 0 && !u.presence_hidden) p.fr = 1;
   return { token: await signToken(p, env.TOKEN_SECRET), principal: p, user: u };
 }
 
@@ -1572,6 +1591,29 @@ const worker = {
           if (!r.ok) return failure(r, h);
           await purgeCard(req.url, r.data.player_no);
           return json(r.data, 200, h);
+        }
+        // Amigos (friends.ts): la lista (con dónde está cada uno), pedir por número, contestar, quitar y
+        // ocultar dónde estoy. Lo que cambia quién tiene amigos o si lo oculta trae sesión nueva (`fr`).
+        if (path === "/me/friends" && req.method === "GET") {
+          const r = await dir.friendsView(uid);
+          return r.ok ? json(r.data, 200, { ...h, "Cache-Control": "no-store" }) : failure(r, h);
+        }
+        if (path === "/me/friends" && req.method === "POST") {
+          const body = (await readJson(req)) as { player_no?: unknown } | null;
+          const r = await dir.friendRequest(uid, body?.player_no);
+          if (!r.ok) return failure(r, h);
+          return json({ state: r.data.state, ...(await reissue(principal!, r.data.user, env)) }, 200, h);
+        }
+        if (path === "/me/friends/presence" && req.method === "PUT") {
+          const body = (await readJson(req)) as { hidden?: unknown } | null;
+          const r = await dir.friendHidden(uid, body?.hidden);
+          return r.ok ? json(await reissue(principal!, r.data.user, env), 200, h) : failure(r, h);
+        }
+        const fm = path.match(/^\/me\/friends\/(\d{1,9})(?:\/(accept|decline))?$/);
+        if (fm && ((fm[2] && req.method === "POST") || (!fm[2] && req.method === "DELETE"))) {
+          const no = Number(fm[1]);
+          const r = fm[2] ? await dir.friendAnswer(uid, no, fm[2] === "accept") : await dir.friendRemove(uid, no);
+          return r.ok ? json(await reissue(principal!, r.data.user, env), 200, h) : failure(r, h);
         }
         // Armas (§9 octies ter): las que tiene, y pasar a la cuenta lo que le ha salido en los cofres
         // (lo guardan los distritos con botín; nunca lo dice el cliente). Con armas nuevas, sesión nueva
@@ -2113,7 +2155,10 @@ const worker = {
         const node = nodeFor(env, chunkId);
         if (node && !(await nodeAlive(node.id, node.url)).ok) return json(UNAVAILABLE, 503, { ...h, "Cache-Control": "no-store", "Retry-After": "30" });
         // A un nodo se entra sin pasar más por aquí: la entrada se cuenta con el pase. (Aquí, al abrir el WebSocket.)
-        if (node) countEntry(env, ctx, p, chunkId, url.searchParams.get("src"));
+        if (node) {
+          countEntry(env, ctx, p, chunkId, url.searchParams.get("src"));
+          notePresence(env, ctx, p, chunkId);
+        }
         // Lo del embudo viaja siempre con el pase de un distrito (la web no lo repite en su WebSocket).
         countFunnel(env, ctx, p, url);
         return json({ url: await socketFor(env, req, chunkId, p, raw), remote: !!node, ...(node ? { host: node.name } : {}) }, 200, { ...h, "Cache-Control": "no-store" });
@@ -2152,6 +2197,7 @@ const worker = {
         if (await closedFor(env, chunkId, p)) return json(SOON, 403, h);
         countEntry(env, ctx, p, chunkId, url.searchParams.get("src"));
         countFunnel(env, ctx, p, url);
+        notePresence(env, ctx, p, chunkId);
         headers.set("X-Principal", JSON.stringify(p));
         headers.set("Upgrade", "websocket");
         return stub.fetch(new Request("https://do/ws", { headers }));

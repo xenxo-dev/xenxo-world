@@ -154,6 +154,8 @@ const CHAT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const CHAT_KEEP = 2000;
 const CHAT_TRIM_EVERY = 100;
 const MAX_MESSAGE_BYTES = 64 * 1024;
+/** LOCATE: cada sesión pregunta dónde está alguien como mucho una vez cada esto (ms). */
+const LOCATE_GAP_MS = 1000;
 /** El fantasma de la semana: cada sesión lo pide como mucho una vez por carrera cada tanto (ms). */
 const GHOST_ASK_GAP_MS = 20_000;
 /** Y la carrera grabada que se pide al llegar tiene que llegar antes de esto (ms). */
@@ -321,6 +323,8 @@ export class ChunkRoom extends DurableObject<Env> {
   private ghostWanted = new Map<string, GhostWant>();
   /** Cuándo pidió cada sesión el fantasma de cada carrera (sesión:carrera → ms): uno cada rato. */
   private ghostAsked = new Map<string, number>();
+  /** Cuándo preguntó cada sesión por última vez dónde está alguien (LOCATE). */
+  private locateAt = new Map<string, number>();
   private mutationLog = new Map<string, number[]>();
   private chatLog = new Map<string, number[]>();
   private activityLog = new Map<string, number[]>();
@@ -766,7 +770,23 @@ export class ChunkRoom extends DurableObject<Env> {
         return this.handleGhostGet(ws, att, m.id, m.payload.owner, m.payload.race);
       case "GHOST_PUT":
         return this.handleGhostPut(ws, att, m.id, m.payload.race, m.payload.round, m.payload.lap);
+      case "LOCATE":
+        return this.handleLocate(ws, att, m.id, m.payload.session_id);
     }
+  }
+
+  /**
+   * Dónde está alguien de este lugar (LOCATE): su última pose, aunque esté a más de AOI_RADIUS (hasta
+   * donde llegan las poses). Lo mismo que vería quien se acercase andando: sirve para ir a su lado.
+   */
+  private handleLocate(ws: WebSocket, att: Attachment, ref: string | undefined, target: string) {
+    if (this.solo) return this.sendError(ws, ref, "forbidden", "en el nexo se va en solitario");
+    const now = Date.now();
+    if (now - (this.locateAt.get(att.session_id) ?? 0) < LOCATE_GAP_MS) return this.sendError(ws, ref, "rate_limited", "espera un momento para volver a preguntar");
+    this.locateAt.set(att.session_id, now);
+    const pose = target === att.session_id ? undefined : this.poses.get(target);
+    if (!pose) return this.sendError(ws, ref, "not_found", "no está en este lugar");
+    this.send(ws, msg("LOCATED", { session_id: target, p: pose.head.p }));
   }
 
   async webSocketClose(ws: WebSocket) {
@@ -781,6 +801,7 @@ export class ChunkRoom extends DurableObject<Env> {
     const att = ws.deserializeAttachment() as Attachment | null;
     if (!att) return;
     this.ghostWanted.delete(att.session_id);
+    this.locateAt.delete(att.session_id);
     this.poses.delete(att.session_id);
     this.dirty.delete(att.session_id);
     this.lastPoseAt.delete(att.session_id);

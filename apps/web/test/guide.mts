@@ -23,6 +23,7 @@ import { inAppBrowser, openInBrowserUrl } from "../src/net/inapp";
 import { appPath, pathLang, placeRoute } from "../src/routes";
 import { directPlace, guideOf, spotIds, spotOf, type GuideSpot } from "../src/world/guide";
 import { INVITE_NEAR_M, INVITE_TAG, inviteLink, nearestSpot } from "../src/net/invite";
+import { BESIDE_M, besideOf } from "../src/world/beside";
 
 let fails = 0;
 const check = (ok: boolean, what: string) => {
@@ -165,6 +166,31 @@ console.log("Navegadores integrados");
   check(inviteLink("c_0_0", 30, 40, "es") === `https://xenxo.io/d/plaza?v=${INVITE_TAG}` && inviteLink("c_0_-1000", 0, 0, "es") === null, "desde la plaza, a la plaza; desde el nexo (a solas), nada");
   check(inviteLink("c_1000_3", 0, 0, "es", (c) => (c === "c_1000_3" ? "mi-distrito" : null)) === `https://xenxo.io/d/mi-distrito?v=${INVITE_TAG}` && inviteLink("c_1000_4", 0, 0, "es", () => null) === null, "en un distrito de la comunidad, a su entrada (si se sabe cuál es)");
   check(/^[a-z0-9][a-z0-9_-]{0,23}$/.test(INVITE_TAG), "la etiqueta vale como las de los enlaces (?v=)");
+}
+
+// «Ir» y «Ir con» (world/beside.ts): al lado de la otra persona, a BESIDE_M en la línea que os une y mirándola.
+{
+  let ok = true;
+  for (const [px, py, pz, x, z] of [
+    [10, 1.6, 10, 40, -30],
+    [-50, 27.6, 80, -50, 80.05],
+    [0, 1.2, 0, 0, 0],
+    [3, 9.6, -7, -100, 100],
+  ] as const) {
+    const b = besideOf(px, py, pz, x, z);
+    const d = Math.hypot(b.p[0] - px, b.p[2] - pz);
+    const yaw = (b.yaw * Math.PI) / 180;
+    // El jugador mira hacia −Z con yaw 0: hacia (−sen, −cos).
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const facing = (fx * (px - b.p[0]) + fz * (pz - b.p[2])) / d;
+    const same = Math.hypot(x - px, z - pz) < 0.1;
+    if (Math.abs(d - BESIDE_M) > 1e-9 || facing < 0.999 || Math.abs(b.p[1] - Math.max(0, py - 1.6)) > 1e-9 || (!same && Math.hypot(b.p[0] - x, b.p[2] - z) > Math.hypot(px - x, pz - z))) {
+      ok = false;
+      console.log(`    (${px}, ${pz}) desde (${x}, ${z}): ${b.p.join(", ")} · ${b.yaw}°`);
+    }
+  }
+  check(ok, "«Ir» deja a 1,4 m, del lado de quien va, con los pies a su altura y mirándola");
 }
 
 console.log(fails ? `\n${fails} fallos` : "\nTodo bien");
