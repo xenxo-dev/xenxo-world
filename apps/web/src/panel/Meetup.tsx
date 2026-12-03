@@ -5,7 +5,7 @@
  * cancelarlas (queda en el registro).
  */
 import { useEffect, useState } from "react";
-import { errorText, getLang, t, useLang } from "../i18n";
+import { dataLang, errorText, locale, t, useLang } from "../i18n";
 import { useBoot } from "../net/boot";
 import { useDistricts } from "../net/districts";
 import { meetupIcs, meetupOn, modCancelMeetup, modCreateMeetup, nextMeetup, useMeetups, type Meetup } from "../net/meetups";
@@ -16,12 +16,12 @@ import { Button, card, input, Label, Notice } from "./ui";
 
 function usePlaceName() {
   const districts = useDistricts();
-  return (place: string) => (place === "plaza" ? t("nexo.plaza") : (districts?.find((d) => d.id === place)?.name[getLang()] ?? place));
+  return (place: string) => (place === "plaza" ? t("nexo.plaza") : (districts?.find((d) => d.id === place)?.name[dataLang()] ?? place));
 }
 
 /** «sábado, 21 de noviembre, 19:00 CET» en la hora y el idioma de quien mira. */
 const when = (ms: number, lang: string) =>
-  new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "es-ES", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(ms);
+  new Intl.DateTimeFormat(locale(lang), { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(ms);
 
 /** Cuánto falta, a grandes rasgos. */
 function left(ms: number): string {
@@ -56,7 +56,7 @@ export function MeetupBlock({ onEnter }: { onEnter: () => void }) {
     onEnter();
   };
   const calendar = () => {
-    const url = URL.createObjectURL(new Blob([meetupIcs(m, lang === "en" ? "en" : "es", where, link)], { type: "text/calendar" }));
+    const url = URL.createObjectURL(new Blob([meetupIcs(m, dataLang(lang), where, link)], { type: "text/calendar" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = `xenxo-quedada-${m.id}.ics`;
@@ -67,13 +67,13 @@ export function MeetupBlock({ onEnter }: { onEnter: () => void }) {
   return (
     <section aria-label={t("meetup.title")} className={`${card} mb-8 border-neon/25 p-5`}>
       <p className="meta text-xs uppercase tracking-[0.14em] text-neon">{t(!on ? "meetup.title" : now < m.starts_at ? "meetup.soon" : "meetup.now")}</p>
-      <h2 className="display mt-1 text-xl font-semibold text-cal">{m.title[lang === "en" ? "en" : "es"]}</h2>
+      <h2 className="display mt-1 text-xl font-semibold text-cal">{m.title[dataLang(lang)]}</h2>
       <p className="mt-1 text-sm text-cal/80">
         {when(m.starts_at, lang)} · {t("meetup.in", { place: where })}
         {now < m.starts_at && <span className="meta ml-2 text-xs text-soft">{left(m.starts_at - now)}</span>}
       </p>
-      {m.about[lang === "en" ? "en" : "es"] && <p className="mt-2 max-w-prose text-[15px] leading-relaxed text-soft">{m.about[lang === "en" ? "en" : "es"]}</p>}
-      {jam && <p className="mt-2 text-sm text-cal/75">{t("meetup.withJam", { jam: jam.title[lang === "en" ? "en" : "es"] })}</p>}
+      {m.about[dataLang(lang)] && <p className="mt-2 max-w-prose text-[15px] leading-relaxed text-soft">{m.about[dataLang(lang)]}</p>}
+      {jam && <p className="mt-2 text-sm text-cal/75">{t("meetup.withJam", { jam: jam.title[dataLang(lang)] })}</p>}
       <div className="mt-4 flex flex-wrap gap-2">
         {on && (
           <button onClick={go} className="neon-tube rounded-full px-4 py-2 text-sm font-semibold">
@@ -141,7 +141,7 @@ export function MeetupAdmin() {
         <div key={m.id} className={`${card} flex flex-wrap items-center justify-between gap-2 p-3 text-sm`}>
           <div>
             <p className="text-cal">
-              <strong>{m.title[getLang() === "en" ? "en" : "es"]}</strong> · {name(m.place)}
+              <strong>{m.title[dataLang()]}</strong> · {name(m.place)}
               {m.spot ? <span className="font-mono text-xs text-cal/50"> /{m.spot}</span> : null}
             </p>
             <p className="text-xs text-cal/45">
@@ -206,7 +206,7 @@ export function MeetupAdmin() {
                 <option value="">—</option>
                 {(boot?.jams ?? []).map((j) => (
                   <option key={j.slug} value={j.slug}>
-                    {j.title[getLang() === "en" ? "en" : "es"]}
+                    {j.title[dataLang()]}
                   </option>
                 ))}
               </select>

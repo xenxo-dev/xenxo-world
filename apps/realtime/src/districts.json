@@ -433,11 +433,13 @@
    "emblem": "sphere",
    "name": {
     "es": "Arcade",
-    "en": "Arcade"
+    "en": "Arcade",
+    "pt": "Arcade"
    },
    "desc": {
     "es": "Juegos en 3D: acción, carreras, plataformas, mundos para explorar.",
-    "en": "3D games: action, racing, platformers, worlds to explore."
+    "en": "3D games: action, racing, platformers, worlds to explore.",
+    "pt": "Jogos em 3D: ação, corrida, plataforma, mundos para explorar."
    }
   },
   {
@@ -448,11 +450,13 @@
    "emblem": "cube",
    "name": {
     "es": "Píxel",
-    "en": "Pixel"
+    "en": "Pixel",
+    "pt": "Pixel"
    },
    "desc": {
     "es": "Juegos en 2D: pixel art, puzles, clásicos y retro.",
-    "en": "2D games: pixel art, puzzles, classics and retro."
+    "en": "2D games: pixel art, puzzles, classics and retro.",
+    "pt": "Jogos em 2D: pixel art, puzzles, clássicos e retrô."
    }
   },
   {
@@ -463,11 +467,13 @@
    "emblem": "torus",
    "name": {
     "es": "Ágora",
-    "en": "Agora"
+    "en": "Agora",
+    "pt": "Ágora"
    },
    "desc": {
     "es": "Lugares para quedar: salas, fiestas, música, quedadas y comunidades.",
-    "en": "Places to hang out: rooms, parties, music, meetups and communities."
+    "en": "Places to hang out: rooms, parties, music, meetups and communities.",
+    "pt": "Lugares para ficar junto: salas, festas, música, encontros e comunidades."
    }
   },
   {
@@ -478,11 +484,13 @@
    "emblem": "cone",
    "name": {
     "es": "Taller",
-    "en": "Workshop"
+    "en": "Workshop",
+    "pt": "Oficina"
    },
    "desc": {
     "es": "Herramientas, agentes de IA, editores y utilidades para crear.",
-    "en": "Tools, AI agents, editors and utilities for creators."
+    "en": "Tools, AI agents, editors and utilities for creators.",
+    "pt": "Ferramentas, agentes de IA, editores e utilitários para quem cria."
    }
   },
   {
@@ -493,11 +501,13 @@
    "emblem": "ico",
    "name": {
     "es": "Frontera",
-    "en": "Frontier"
+    "en": "Frontier",
+    "pt": "Fronteira"
    },
    "desc": {
     "es": "Experimentos, arte y todo lo que no cabe en otro sitio.",
-    "en": "Experiments, art and everything that fits nowhere else."
+    "en": "Experiments, art and everything that fits nowhere else.",
+    "pt": "Experimentos, arte e tudo o que não cabe em outro lugar."
    }
   },
   {
@@ -508,11 +518,13 @@
    "emblem": "zero",
    "name": {
     "es": "Distrito Cero",
-    "en": "District Zero"
+    "en": "District Zero",
+    "pt": "Distrito Zero"
    },
    "desc": {
     "es": "La ciudad de Xen, el jugador #0: ciencia ficción, IA, ciberpunk y mundos del futuro.",
-    "en": "The city of Xen, player #0: sci-fi, AI, cyberpunk and worlds of the future."
+    "en": "The city of Xen, player #0: sci-fi, AI, cyberpunk and worlds of the future.",
+    "pt": "A cidade de Xen, o jogador nº 0: ficção científica, IA, cyberpunk e mundos do futuro."
    }
   },
   {
@@ -523,11 +535,13 @@
    "emblem": "stack",
    "name": {
     "es": "Vertical",
-    "en": "Vertical"
+    "en": "Vertical",
+    "pt": "Vertical"
    },
    "desc": {
     "es": "Torres de caravanas apiladas y parkour por sus azoteas: webs personales, portfolios, blogs y primeros proyectos.",
-    "en": "Towers of stacked trailers and parkour across their rooftops: personal sites, portfolios, blogs and first projects."
+    "en": "Towers of stacked trailers and parkour across their rooftops: personal sites, portfolios, blogs and first projects.",
+    "pt": "Torres de trailers empilhados e parkour pelos telhados: sites pessoais, portfólios, blogs e primeiros projetos."
    }
   }
  ]

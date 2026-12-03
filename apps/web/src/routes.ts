@@ -7,16 +7,19 @@
  *   /j/<juego>               un juego (net/games.ts)
  *   /p/<número>              un carné de jugador (net/card.ts)
  *
- * Con /en delante, lo mismo en inglés para quien aún no ha elegido idioma. Cada ruta de distrito
+ * Con /en (o /pt) delante, lo mismo en inglés (o en portugués) para quien aún no ha elegido idioma. Cada ruta de distrito
  * tiene además su página con su vista previa para las redes (tools/share/build.mjs): por eso un
  * enlace a /d/vertical enseña Vertical al pegarlo en un chat, y no la portada.
  *
  * Sin dependencias: lo usa también i18n.ts al arrancar.
  */
 
-/** ¿La ruta pide inglés? (/en o /en/…). */
-export function pathLang(pathname: string = location.pathname): "en" | null {
-  return pathname === "/en" || pathname.startsWith("/en/") ? "en" : null;
+/** Los idiomas que se piden con la ruta (/en/…, /pt/…); sin prefijo, castellano. */
+const PREFIXED = ["en", "pt"] as const;
+
+/** ¿La ruta pide un idioma? (/en o /en/…, /pt o /pt/…). */
+export function pathLang(pathname: string = location.pathname): (typeof PREFIXED)[number] | null {
+  return PREFIXED.find((l) => pathname === `/${l}` || pathname.startsWith(`/${l}/`)) ?? null;
 }
 
 /** La ruta de la aplicación, sin el prefijo de idioma ("/en/d/vertical" → "/d/vertical"). */
@@ -37,5 +40,6 @@ export function placeRoute(pathname: string = location.pathname): PlaceRoute | n
 
 /** El enlace de un distrito (o de uno de sus sitios), en el idioma de quien lo comparte. */
 export function placeLink(district: string, spot: string | null = null, lang: string = "es"): string {
-  return `${location.origin}${lang === "en" ? "/en" : ""}/d/${district}${spot ? `/${spot}` : ""}`;
+  const prefix = (PREFIXED as readonly string[]).includes(lang) ? `/${lang}` : "";
+  return `${location.origin}${prefix}/d/${district}${spot ? `/${spot}` : ""}`;
 }

@@ -1,5 +1,5 @@
 /**
- * Contenido editable del panel 2D, en español e inglés. Cambia esto sin tocar componentes.
+ * Contenido editable del panel 2D, en español, inglés y portugués. Cambia esto sin tocar componentes.
  * TODO(pencho): sustituir las soluciones de ejemplo por las reales.
  */
 import type { Lang } from "./i18n";
@@ -49,39 +49,43 @@ export interface Solution {
 
 export const SOLUTIONS: Solution[] = [
   {
-    title: { es: "Agentes de IA soberanos", en: "Sovereign AI agents" },
+    title: { es: "Agentes de IA soberanos", en: "Sovereign AI agents", pt: "Agentes de IA soberanos" },
     summary: {
       es: "Stacks de agentes en Python sin frameworks, sobre modelos propios.",
       en: "Framework-free Python agent stacks running on self-hosted models.",
+      pt: "Stacks de agentes em Python sem frameworks, sobre modelos próprios.",
     },
-    tag: { es: "IA", en: "AI" },
+    tag: { es: "IA", en: "AI", pt: "IA" },
     accent: "terracota",
   },
   {
-    title: { es: "Automatización de redes", en: "Network automation" },
+    title: { es: "Automatización de redes", en: "Network automation", pt: "Automação de redes" },
     summary: {
       es: "Aprovisionamiento sin intervención para flotas de firewalls.",
       en: "Zero-touch provisioning for firewall fleets.",
+      pt: "Provisionamento sem intervenção para frotas de firewalls.",
     },
-    tag: { es: "Infra", en: "Infra" },
+    tag: { es: "Infra", en: "Infra", pt: "Infra" },
     accent: "azulejo",
   },
   {
-    title: { es: "Servidores MCP", en: "MCP servers" },
+    title: { es: "Servidores MCP", en: "MCP servers", pt: "Servidores MCP" },
     summary: {
       es: "Herramientas para que los LLM operen sistemas reales con seguridad.",
       en: "Tools that let LLMs operate real systems safely.",
+      pt: "Ferramentas para que os LLMs operem sistemas reais com segurança.",
     },
-    tag: { es: "MCP", en: "MCP" },
+    tag: { es: "MCP", en: "MCP", pt: "MCP" },
     accent: "huerta",
   },
   {
-    title: { es: "Mundos en la web, en 2D y 3D", en: "Worlds on the web, in 2D and 3D" },
+    title: { es: "Mundos en la web, en 2D y 3D", en: "Worlds on the web, in 2D and 3D", pt: "Mundos na web, em 2D e 3D" },
     summary: {
       es: "Este mundo: escritorio, móvil y VR desde el navegador.",
       en: "This world: desktop, mobile and VR, straight from the browser.",
+      pt: "Este mundo: computador, celular e VR direto do navegador.",
     },
-    tag: { es: "WebXR", en: "WebXR" },
+    tag: { es: "WebXR", en: "WebXR", pt: "WebXR" },
     accent: "ocre",
   },
 ];

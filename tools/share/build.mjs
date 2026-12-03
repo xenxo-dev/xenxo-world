@@ -1,5 +1,5 @@
 // Páginas para compartir: después de compilar la web, una copia de su index.html por cada ruta que
-// se comparte (/en, /d/<distrito>, /d/<distrito>/<sitio> y sus versiones en inglés), cada una con
+// se comparte (/en, /pt, /d/<distrito>, /d/<distrito>/<sitio> y sus versiones en inglés y en portugués), cada una con
 // su título, su descripción y su imagen para las redes (Open Graph). Así un enlace a /d/vertical
 // enseña Vertical al pegarlo en un chat, sin ningún servidor por medio: son archivos estáticos.
 // También escribe robots.txt y sitemap.xml.
@@ -21,17 +21,22 @@ const layout = JSON.parse(readFileSync(join(ROOT, "apps", "realtime", "src", "di
 const guide = JSON.parse(readFileSync(join(ROOT, "apps", "web", "src", "world", "guide.json"), "utf8"));
 const i18n = readFileSync(join(ROOT, "apps", "web", "src", "i18n.ts"), "utf8");
 
-/** Los textos de la interfaz, por idioma (i18n.ts: primero el diccionario en español, luego el inglés). */
+/**
+ * Los textos de la interfaz, por idioma (i18n.ts: primero el diccionario en español, luego el inglés y
+ * luego el portugués, que puede ir por detrás: lo que le falte, en inglés, como en la web).
+ */
 const cut = i18n.indexOf("} as const;");
-const DICT = { es: i18n.slice(0, cut), en: i18n.slice(cut) };
+const cutPt = i18n.indexOf("const pt:");
+const DICT = { es: i18n.slice(0, cut), en: i18n.slice(cut, cutPt), pt: i18n.slice(cutPt) };
 function text(lang, key) {
   const m = DICT[lang].match(new RegExp(`^\\s*${JSON.stringify(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}: (".*"),?\\s*$`, "m"));
-  return m ? JSON.parse(m[1]) : null;
+  return m ? JSON.parse(m[1]) : lang === "pt" ? text("en", key) : null;
 }
 
 const LANGS = {
   es: { prefix: "", locale: "es_ES", tail: "Entra desde el navegador, sin descargar nada." },
   en: { prefix: "/en", locale: "en_GB", tail: "Jump in from your browser, nothing to install." },
+  pt: { prefix: "/pt", locale: "pt_BR", html: "pt-BR", tail: "Entre pelo navegador, sem baixar nada." },
 };
 const HOME = {
   es: {
@@ -44,9 +49,14 @@ const HOME = {
     desc: "Parkour, races and 2D and 3D games with nothing to install. And if you build: accounts, characters and a plot for your web game. Open source, made by people and AI agents.",
     alt: "The xenxo nexus: a platform above a city, with the gates to the districts",
   },
+  pt: {
+    title: "xenxo.io — um mundo aberto em 2D e 3D, no seu navegador",
+    desc: "Parkour, corridas e jogos 2D e 3D sem baixar nada. E se você cria: contas, personagens e um lote para o seu jogo web. Código aberto, feito por pessoas e agentes de IA.",
+    alt: "O nexo do xenxo: uma plataforma sobre uma cidade, com as portas dos distritos",
+  },
 };
 
-/** La dirección completa de una ruta en un idioma ("" es la portada: / en español, /en en inglés). */
+/** La dirección completa de una ruta en un idioma ("" es la portada: / en español, /en en inglés, /pt en portugués). */
 const abs = (lang, path) => `${ORIGIN}${LANGS[lang].prefix + path || "/"}`;
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const image = (name) => (existsSync(join(DIST, "og", `${name}.jpg`)) ? name : "xenxo");
@@ -61,6 +71,7 @@ function head({ lang, path, title, desc, img, alt }) {
     `<link rel="canonical" href="${here}" />`,
     `<link rel="alternate" hreflang="es" href="${url("es")}" />`,
     `<link rel="alternate" hreflang="en" href="${url("en")}" />`,
+    `<link rel="alternate" hreflang="pt-BR" href="${url("pt")}" />`,
     `<link rel="alternate" hreflang="x-default" href="${url("es")}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="${DOMAIN}" />`,
@@ -84,7 +95,7 @@ if (!shell.includes(START) || !shell.includes(END)) throw new Error("index.html 
 function page(file, lang, meta) {
   const a = shell.indexOf(START) + START.length;
   const b = shell.indexOf(END);
-  const html = `${shell.slice(0, a)}\n    ${head({ lang, ...meta })}\n    ${shell.slice(b)}`.replace(/<html lang="[a-z-]+">/, `<html lang="${lang}">`);
+  const html = `${shell.slice(0, a)}\n    ${head({ lang, ...meta })}\n    ${shell.slice(b)}`.replace(/<html lang="[a-zA-Z-]+">/, `<html lang="${LANGS[lang].html ?? lang}">`);
   const out = join(DIST, file);
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, html);
@@ -95,8 +106,8 @@ let pages = 0;
 for (const lang of Object.keys(LANGS)) {
   const L = LANGS[lang];
   const home = { path: "", title: HOME[lang].title, desc: HOME[lang].desc, img: "xenxo", alt: HOME[lang].alt };
-  // La portada: index.html en español (se reescribe con el dominio) y /en en inglés.
-  page(lang === "es" ? "index.html" : "en.html", lang, home);
+  // La portada: index.html en español (se reescribe con el dominio), /en en inglés y /pt en portugués.
+  page(lang === "es" ? "index.html" : `${lang}.html`, lang, home);
   urls.push(abs(lang, ""));
   pages++;
 

@@ -78,5 +78,5 @@ export function useOutage(): Outage | null {
 export function resetTime(lang: string): string {
   const now = new Date();
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
-  return next.toLocaleTimeString(lang === "es" ? "es-ES" : "en-GB", { hour: "2-digit", minute: "2-digit" });
+  return next.toLocaleTimeString(lang === "es" ? "es-ES" : lang === "pt" ? "pt-BR" : "en-GB", { hour: "2-digit", minute: "2-digit" });
 }

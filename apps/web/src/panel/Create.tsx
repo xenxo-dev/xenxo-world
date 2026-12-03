@@ -5,7 +5,7 @@
  */
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { NPM_PUBLISHED, SOURCE_URL } from "../content";
-import { t, useLang } from "../i18n";
+import { dataLang, t, useLang } from "../i18n";
 import { Block, Button, card, CopyBlock } from "./ui";
 
 const MCP_URL = `${typeof location !== "undefined" ? location.origin : "https://xenxo.io"}/mcp/xenxo-mcp.mjs`;
@@ -45,7 +45,7 @@ export function Npm404() {
 export function CreateSection({ onProjects }: { onProjects: () => void }) {
   const lang = useLang();
   const [studio, setStudio] = useState(false);
-  const docs = lang === "en" ? "/docs/en/" : "/docs/";
+  const docs = dataLang(lang) === "en" ? "/docs/en/" : "/docs/";
   const mcp = NPM_PUBLISHED
     ? "claude mcp add --scope user xenxo -e XENXO_KEY=xk_… -- npx -y @xenxo/mcp"
     : `curl -o ~/xenxo-mcp.mjs ${MCP_URL}\nclaude mcp add --scope user xenxo -e XENXO_KEY=xk_… -- node ~/xenxo-mcp.mjs`;
@@ -93,7 +93,7 @@ export function CreateSection({ onProjects }: { onProjects: () => void }) {
             <Button onClick={() => setStudio(true)}>{t("create.gestures.go")}</Button>
           </div>
           <p className="mt-2">
-            <a className={link} href={`${docs}crear#${lang === "en" ? "gestures-from-a-video" : "gestos-desde-un-video"}`} target="_blank" rel="noreferrer">
+            <a className={link} href={`${docs}crear#${dataLang(lang) === "en" ? "gestures-from-a-video" : "gestos-desde-un-video"}`} target="_blank" rel="noreferrer">
               {t("create.docs")} ↗
             </a>
           </p>

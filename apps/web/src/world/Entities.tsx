@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { ColliderV1, HologramV1, LabelV1, labelText, LightV1, MeshV1, PLACES, PrimitiveV1, TransformV1, type Entity } from "@xenxo/protocol";
 import { MAX_COLLISION_TRIS, MeshCollider } from "./MeshCollider";
 import { assetUrl } from "../config";
-import { useLang } from "../i18n";
+import { labelLang, useLang } from "../i18n";
 import { useWorldVersion, world } from "../net/world-store";
 import { useCollected } from "../net/activity-store";
 import { FONT_URL, NEON_FONT_URL, SIGN_FONT_URL } from "./font";
@@ -326,19 +326,19 @@ const EntityView = memo(function EntityView({
           {label.data.billboard ? (
             // Si la entidad tiene geometría, el cartel flota justo encima de ella.
             <Billboard position={[0, prim.success ? prim.data.size[1] / 2 + label.data.size : 0, 0]}>
-              <Label text={labelText(label.data, lang)} size={label.data.size} width={label.data.width} />
+              <Label text={labelText(label.data, labelLang(label.data.i18n, lang))} size={label.data.size} width={label.data.width} />
             </Billboard>
           ) : label.data.style === "neon" ? (
             <Suspense fallback={null}>
-              <NeonLabel text={labelText(label.data, lang)} size={label.data.size} color={label.data.color ?? "#4fa3ff"} ambience={ambience} bloom={features.bloom} dim={dim} />
+              <NeonLabel text={labelText(label.data, labelLang(label.data.i18n, lang))} size={label.data.size} color={label.data.color ?? "#4fa3ff"} ambience={ambience} bloom={features.bloom} dim={dim} />
             </Suspense>
           ) : label.data.style === "sign" ? (
             <Suspense fallback={null}>
-              <SignLabel text={labelText(label.data, lang)} size={label.data.size} color={label.data.color ?? "#36d9ff"} ambience={ambience} bloom={features.bloom} width={label.data.width} />
+              <SignLabel text={labelText(label.data, labelLang(label.data.i18n, lang))} size={label.data.size} color={label.data.color ?? "#36d9ff"} ambience={ambience} bloom={features.bloom} width={label.data.width} />
             </Suspense>
           ) : (
             // Carteles fijos (los de las fachadas): de noche brillan como un rótulo luminoso.
-            <Label text={labelText(label.data, lang)} size={label.data.size} width={label.data.width} glow={ambience === "night" && features.bloom ? 2.4 : 1} />
+            <Label text={labelText(label.data, labelLang(label.data.i18n, lang))} size={label.data.size} width={label.data.width} glow={ambience === "night" && features.bloom ? 2.4 : 1} />
           )}
         </FadeByDistance>
       )}

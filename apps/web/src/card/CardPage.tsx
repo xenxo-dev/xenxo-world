@@ -103,7 +103,7 @@ export function CardPage({ no }: { no: number }) {
 
   const districtName = (id: string | null) => {
     const d = id ? districts.find((x) => x.id === id) : undefined;
-    return d ? (d.name[lang] ?? d.name.es ?? d.id) : null;
+    return d ? (d.name[lang] ?? d.name.en ?? d.name.es ?? d.id) : null;
   };
 
   return (

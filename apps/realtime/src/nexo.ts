@@ -389,7 +389,7 @@ export function nexoSeed(): Seeded[] {
         id: `nexo_soon_${k}`,
         components: {
           "transform@1": { p: at(g.x, g.z, g.facing, 0, mid, 0.06), r: yaw(g.facing), s: [1, 1, 1], parent: null },
-          "label@1": { text: "Coming soon", i18n: { es: "Próximamente", en: "Coming soon" }, billboard: false, size: 0.62, style: "sign", color: spec.color },
+          "label@1": { text: "Coming soon", i18n: { es: "Próximamente", en: "Coming soon", pt: "Em breve" }, billboard: false, size: 0.62, style: "sign", color: spec.color },
         },
       });
     }
@@ -551,8 +551,8 @@ export function nexoSeed(): Seeded[] {
       id: d.id,
       slot,
       color: d.color,
-      name: { es: d.name.es, en: d.name.en },
-      desc: { es: d.desc.es, en: d.desc.en },
+      name: { es: d.name.es, en: d.name.en, ...(d.name.pt ? { pt: d.name.pt } : {}) },
+      desc: { es: d.desc.es, en: d.desc.en, ...(d.desc.pt ? { pt: d.desc.pt } : {}) },
       to: { kind: "chunk", chunk_id: d.chunk, spawn: DISTRICT_SPAWN, yaw: 0 },
       emblem: `emblem_${d.id}`,
       soon: d.soon,
@@ -588,7 +588,7 @@ export function plazaGatePortal(): Seeded {
         to: { kind: "chunk", chunk_id: PLACES.nexo, spawn: back.p, yaw: back.yaw },
         size: [g.span, r3(height)],
         title: "Nexus",
-        i18n: { es: "Nexo", en: "Nexus" },
+        i18n: { es: "Nexo", en: "Nexus", pt: "Nexo" },
         category: "district",
       },
     },

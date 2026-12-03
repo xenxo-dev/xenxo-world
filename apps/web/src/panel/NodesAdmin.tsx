@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { REALTIME_URL } from "../config";
-import { errorText, getLang, t } from "../i18n";
+import { dataLang, errorText, getLang, locale, t } from "../i18n";
 import { ApiError } from "../net/account";
 import { addNode, checkNodes, listNodes, moveDistrict, removeNode, rotateNodeKey, setNodeEnabled, type ChunkHostRow, type NodePlace, type NodeRow } from "../net/nodes";
 import { Button, input, Label, Notice } from "./ui";
@@ -44,8 +44,8 @@ export function NodesAdmin() {
   };
 
   const lang = getLang();
-  const placeName = (p: NodePlace) => (typeof p.name === "string" ? p.name : (p.name[lang] ?? p.name.es));
-  const when = (ms: number) => new Date(ms).toLocaleString(lang === "es" ? "es-ES" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const placeName = (p: NodePlace) => (typeof p.name === "string" ? p.name : (p.name[dataLang(lang)] ?? p.name.es));
+  const when = (ms: number) => new Date(ms).toLocaleString(locale(lang), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const nodeName = (id: string) => data?.nodes.find((n) => n.id === id)?.name ?? id;
   const state = (n: NodeRow) => (n.disabled ? t("nodes.state.off") : n.fails >= FAILS_TO_FALLBACK ? t("nodes.state.down") : n.last_ok ? t("nodes.state.ok") : t("nodes.state.unknown"));
 

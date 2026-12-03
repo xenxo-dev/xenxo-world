@@ -9,7 +9,7 @@ import { useXR } from "@react-three/xr";
 import * as THREE from "three";
 import { labelText, PORTAL_ZONE_DEPTH, PortalV1, TransformV1, type Entity } from "@xenxo/protocol";
 import { assetUrl } from "../config";
-import { getLang } from "../i18n";
+import { labelLang } from "../i18n";
 import { travel } from "../net/session";
 import { useWorldVersion, world } from "../net/world-store";
 import type { Features } from "./graphics";
@@ -206,7 +206,7 @@ function PortalSensor({ portals, active }: { portals: Entity[]; active: boolean 
 
 function enter(z: Zone) {
   const to = z.portal.to;
-  const title = z.portal.title ? labelText({ text: z.portal.title, i18n: z.portal.i18n }, getLang()) : "";
+  const title = z.portal.title ? labelText({ text: z.portal.title, i18n: z.portal.i18n }, labelLang(z.portal.i18n)) : "";
   if (to.kind === "chunk" && z.portal.closed) {
     portalHud.soon(title);
     return;

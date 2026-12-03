@@ -65,8 +65,9 @@ export interface District {
   category: string;
   color: string;
   emblem: string;
-  name: { es: string; en: string };
-  desc: { es: string; en: string };
+  /** En castellano e inglés y, si lo tiene, en portugués (lo que no esté en portugués sale en inglés). */
+  name: { es: string; en: string; pt?: string };
+  desc: { es: string; en: string; pt?: string };
   /** Orden en el panel (1 = el más importante). Los «próximamente» van siempre detrás. */
   rank?: number;
   /** Estilo de pelea del distrito (FightStyle del protocolo); sin él, «comic». */
@@ -227,7 +228,7 @@ export function districtSeed(d: District, toNexo: { p: V3; yaw: number }): Seede
   const g = L.gate;
   const half = g.span / 2;
   for (const sx of [-1, 1]) solid(`${d.id}_gate_${sx < 0 ? "w" : "e"}`, [r3(32 + sx * (half + 0.45)), 3.1, g.z], [0.45, 3.1, 0.45]);
-  label(`${d.id}_gate_label`, [32, 6.6, r3(g.z - 0.52)], yaw(180), d.name.en.toUpperCase(), { es: d.name.es.toUpperCase(), en: d.name.en.toUpperCase() }, 0.7);
+  label(`${d.id}_gate_label`, [32, 6.6, r3(g.z - 0.52)], yaw(180), d.name.en.toUpperCase(), { es: d.name.es.toUpperCase(), en: d.name.en.toUpperCase(), ...(d.name.pt ? { pt: d.name.pt.toUpperCase() } : {}) }, 0.7);
   out.push({
     id: `${d.id}_gate_portal`,
     components: {
@@ -380,7 +381,7 @@ export function districtSeed(d: District, toNexo: { p: V3; yaw: number }): Seede
   );
 
   /* --- Nombre del distrito en luz, en el suelo de la avenida del sur, al llegar --- */
-  label(`${d.id}_floor_name`, [32, 0.03, 140], FLAT, d.name.en.toLowerCase(), { es: d.name.es.toLowerCase(), en: d.name.en.toLowerCase() }, 1.5);
+  label(`${d.id}_floor_name`, [32, 0.03, 140], FLAT, d.name.en.toLowerCase(), { es: d.name.es.toLowerCase(), en: d.name.en.toLowerCase(), ...(d.name.pt ? { pt: d.name.pt.toLowerCase() } : {}) }, 1.5);
 
   /* --- Número de cada parcela, en el borde que da a su calle --- */
   PARCELS.forEach((q, i) => {

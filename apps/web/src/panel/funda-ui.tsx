@@ -3,7 +3,7 @@
  * color libre), chips y rejillas de piezas. Las comparten FundaStudio y FundaLooks.
  */
 import type { ReactNode } from "react";
-import { t, useLang } from "../i18n";
+import { dataLang, t, useLang } from "../i18n";
 import { KIT_BASE, type KitPart } from "../fundas/kit";
 import type { Recipe } from "../fundas/recipe";
 
@@ -133,7 +133,7 @@ export function Chip({ on, onClick, children, className = "" }: { on: boolean; o
 }
 
 export function partName(p: KitPart, i: number, lang: string): string {
-  return (lang === "en" ? p.en : p.es) ?? `${i + 1}`;
+  return p[dataLang(lang)] ?? `${i + 1}`;
 }
 
 export function PartGrid({ parts, value, onPick, none }: { parts: KitPart[]; value: string | undefined; onPick: (id: string | null) => void; none: boolean }) {

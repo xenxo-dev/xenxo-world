@@ -4,7 +4,7 @@ import { AccountIcon, AgentIcon, CreateIcon, NexoIcon, ProjectsIcon, SettingsIco
 import { issueUrl } from "../errors";
 import { loadBoot, useBoot, type LiveState } from "../net/boot";
 import { world } from "../net/world-store";
-import { LANGS, legalPath, setLang, t, useLang, type Key } from "../i18n";
+import { dataLang, LANGS, legalPath, setLang, t, useLang, type Key } from "../i18n";
 import { AccountSection, CustomizeSection, type CustomizeProps } from "./Account";
 import { AgentsSection } from "./Agents";
 import { CreateSection } from "./Create";
@@ -171,7 +171,7 @@ function LegalLinks() {
         {t("legal.terms")}
       </a>
       {/* Guía para desarrolladores: desplegar xenxo en local, en Cloudflare o en un servidor propio. */}
-      <a href={lang === "en" ? "/docs/en/" : "/docs/"} target="_blank" rel="noreferrer" className="py-1 hover:text-cal/70">
+      <a href={dataLang(lang) === "en" ? "/docs/en/" : "/docs/"} target="_blank" rel="noreferrer" className="py-1 hover:text-cal/70">
         {t("legal.docs")}
       </a>
       {/* AGPL §13: quien usa xenxo por la red puede llegar a su código. */}

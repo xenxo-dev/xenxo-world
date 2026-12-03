@@ -4,17 +4,17 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { assetUrl } from "../config";
-import { errorText, t, useLang, type Key, type Lang } from "../i18n";
+import { dataLang, errorText, locale, t, useLang, type Key, type Lang } from "../i18n";
 import { myProjects, useAccount, type Project } from "../net/account";
 import { enterJam, featuredJam, jamDetail, jamMine, leaveJam, listJams, voteJam, type JamDetail, type JamMine, type JamText } from "../net/jams";
 import { fitsHere, visitorDevice } from "../games/device";
 import { gameName, openGame } from "../games/state";
 import { Block, Button, card, Notice } from "./ui";
 
-const txt = (x: JamText, lang: Lang) => x[lang] || x.en || x.es;
+const txt = (x: JamText, lang: Lang) => x[dataLang(lang)] || x.en || x.es;
 
 function when(ts: number, lang: Lang) {
-  return new Date(ts).toLocaleString(lang === "es" ? "es-ES" : "en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  return new Date(ts).toLocaleString(locale(lang), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 }
 
 const MEDALS = ["🥇", "🥈", "🥉"];

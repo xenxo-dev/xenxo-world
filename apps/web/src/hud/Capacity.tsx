@@ -4,7 +4,7 @@
  * panel, una banda arriba.
  */
 import { SOURCE_URL } from "../content";
-import { t, useLang } from "../i18n";
+import { dataLang, t, useLang, type Lang } from "../i18n";
 import { checkOutage, resetTime, useOutage, type Outage } from "../net/outage";
 import { retryNow } from "../net/session";
 
@@ -20,12 +20,12 @@ function retry() {
   void checkOutage();
 }
 
-function Links({ lang }: { lang: string }) {
+function Links({ lang }: { lang: Lang }) {
   const link = "text-azulejo-claro underline-offset-2 hover:underline";
   return (
     <p className="mt-3 text-xs text-muted">
       {t("capacity.meanwhile")}:{" "}
-      <a className={link} href={lang === "en" ? "/docs/en/" : "/docs/"} target="_blank" rel="noreferrer">
+      <a className={link} href={dataLang(lang) === "en" ? "/docs/en/" : "/docs/"} target="_blank" rel="noreferrer">
         {t("create.docs")}
       </a>{" "}
       ·{" "}

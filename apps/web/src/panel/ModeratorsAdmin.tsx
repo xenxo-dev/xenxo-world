@@ -3,7 +3,7 @@
  * jugador (público); cada cambio queda en el registro de decisiones (DSA).
  */
 import { useEffect, useState } from "react";
-import { errorText, getLang, t } from "../i18n";
+import { errorText, locale, t } from "../i18n";
 import { modModerators, modSetModerator, type ModeratorRow } from "../net/games";
 import { Button, input, Label, Notice } from "./ui";
 
@@ -38,7 +38,7 @@ export function ModeratorsAdmin({ founder }: { founder: boolean }) {
     }
   };
 
-  const date = (ms: number) => new Date(ms).toLocaleDateString(getLang() === "es" ? "es-ES" : "en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const date = (ms: number) => new Date(ms).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
   const wanted = Number(no);
 
   return (

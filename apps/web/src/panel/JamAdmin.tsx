@@ -3,7 +3,7 @@
  * cancelarla y sacar un juego (con motivo, que ve su autor). Todo queda en el registro.
  */
 import { useEffect, useState } from "react";
-import { errorText, getLang, t, type Key } from "../i18n";
+import { dataLang, errorText, getLang, t, type Key } from "../i18n";
 import { jamDetail, listJams, modCreateJam, modRemoveJamEntry, modUpdateJam, type Jam, type JamDetail } from "../net/jams";
 import { gameName } from "../games/state";
 import { Button, card, input, Label, Notice } from "./ui";
@@ -69,7 +69,7 @@ export function JamAdmin() {
       {jams?.map((j) => (
         <div key={j.slug} className={`${card} p-3 text-sm`}>
           <p className="text-cal">
-            <strong>{j.title[getLang()]}</strong> <span className="font-mono text-xs text-cal/50">{j.slug}</span> · {t(`jamAdmin.phase.${j.phase}` as Key)} ·{" "}
+            <strong>{j.title[dataLang()]}</strong> <span className="font-mono text-xs text-cal/50">{j.slug}</span> · {t(`jamAdmin.phase.${j.phase}` as Key)} ·{" "}
             {t("jam.entries", { n: j.entries })}
           </p>
           <p className="text-xs text-cal/45">
