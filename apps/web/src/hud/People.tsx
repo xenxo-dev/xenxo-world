@@ -1,13 +1,16 @@
 /**
  * «Quién está aquí»: el contador del HUD abre la lista de quien comparte el lugar contigo, con su
  * número de jugador (enlace a su carnet) y un botón para ir a su lado. Solo usa lo que ya llega
- * por el protocolo (PEER_JOIN y las poses); no pide nada nuevo al servidor.
+ * por el protocolo (PEER_JOIN y las poses); no pide nada nuevo al servidor. Debajo, «Invitar a
+ * alguien»: un enlace que trae a otra persona aquí (net/invite.ts).
  */
 import { useEffect, useRef, useState } from "react";
 import type { Peer } from "@xenxo/protocol";
-import { placeName, t } from "../i18n";
+import { getLang, placeName, t } from "../i18n";
+import { communityIdOfChunk } from "../net/districts";
+import { inviteLink } from "../net/invite";
 import { ReportForm } from "../panel/ReportButton";
-import { FlagIcon } from "./icons";
+import { FlagIcon, ShareIcon } from "./icons";
 import { teleport } from "../net/session";
 import { world } from "../net/world-store";
 import { self } from "../world/self";
@@ -35,6 +38,29 @@ function goTo(peer: Peer) {
   // El jugador mira hacia −Z con yaw 0; para mirar a (px, pz) desde (x, z):
   const yaw = Math.atan2(-(px - x), -(pz - z));
   teleport([x, Math.max(0, py - EYE), z], (yaw * 180) / Math.PI);
+}
+
+/** «Invitar a alguien»: el menú de compartir del sistema (el móvil) o, si no hay, el enlace copiado. */
+function Invite() {
+  const [note, setNote] = useState("");
+  const url = inviteLink(world.chunkId, self.x, self.z, getLang(), communityIdOfChunk);
+  if (!url) return null;
+  const share = async () => {
+    try {
+      if (navigator.share) return void (await navigator.share({ title: "xenxo", text: t("invite.text", { place: placeName(world.chunkId) }), url }));
+      await navigator.clipboard.writeText(url);
+      setNote(t("share.copied"));
+      setTimeout(() => setNote(""), 2200);
+    } catch {
+      /* se canceló o no hay portapapeles: no pasa nada */
+    }
+  };
+  return (
+    <button onClick={() => void share()} className="mx-2 mb-1 mt-1.5 flex items-center gap-1.5 text-xs text-azulejo-claro hover:text-cal">
+      <ShareIcon />
+      {note || t("invite.button")}
+    </button>
+  );
 }
 
 function tag(p: Peer) {
@@ -133,6 +159,7 @@ export function People({ selfName, selfNo }: { selfName: string; selfNo: number 
             ))}
           </ul>
           {peers.length === 0 && <p className="px-2 pb-1.5 pt-1 text-xs leading-relaxed text-cal/55">{t("people.empty")}</p>}
+          <Invite />
           {reporting && (
             <div className="px-1 pb-1 pt-2">
               <p className="mb-1 px-1 text-xs text-cal/60">{t("people.reportLabel", { name: reporting.name })}</p>

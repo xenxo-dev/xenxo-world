@@ -105,6 +105,11 @@ export function districtOf(id: string | null | undefined): DistrictInfo | null {
   return cache?.find((d) => d.id === id) ?? null;
 }
 
+/** El id de un distrito de la comunidad por su chunk (si ya ha llegado la lista). */
+export function communityIdOfChunk(chunk: string): string | null {
+  return cache?.find((d) => d.chunk_id === chunk && d.community)?.id ?? null;
+}
+
 /** Punto y giro (grados) para aparecer delante del portal de una parcela, mirándolo. */
 export function parcelArrival(q: ParcelInfo): { p: [number, number, number]; yaw: number } {
   const a = (q.facing * Math.PI) / 180;

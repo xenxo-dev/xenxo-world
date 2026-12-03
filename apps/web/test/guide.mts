@@ -22,6 +22,7 @@ import vertigo from "./vertigo-line.json";
 import { inAppBrowser, openInBrowserUrl } from "../src/net/inapp";
 import { appPath, pathLang, placeRoute } from "../src/routes";
 import { directPlace, guideOf, spotIds, spotOf, type GuideSpot } from "../src/world/guide";
+import { INVITE_NEAR_M, INVITE_TAG, inviteLink, nearestSpot } from "../src/net/invite";
 
 let fails = 0;
 const check = (ok: boolean, what: string) => {
@@ -132,6 +133,38 @@ console.log("Navegadores integrados");
   check(openInBrowserUrl(ua.tiktok, link) === "intent://xenxo.io/d/vertical?x=1#Intent;scheme=https;action=android.intent.action.VIEW;end", "en Android se abre con un intent");
   check(openInBrowserUrl(ua.instagram, link) === "x-safari-https://xenxo.io/d/vertical?x=1", "en iPhone, con Safari");
   check(openInBrowserUrl(ua.desktop, link) === null && openInBrowserUrl(ua.tiktok, "http://localhost:5173/") === null, "en un PC (o sin https) no se ofrece");
+}
+
+// «Invitar a alguien» (net/invite.ts): el enlace lleva al sitio de la guía más cercano, o a la entrada.
+{
+  (globalThis as { location?: unknown }).location ??= { origin: "https://xenxo.io", pathname: "/" };
+  let ok = true;
+  for (const d of layout.districts as { id: string; chunk: string; soon?: boolean }[]) {
+    if (d.soon || !spotIds(d.id).length) continue;
+    for (const id of spotIds(d.id)) {
+      const s = spotOf(d.id, id)!;
+      const near = nearestSpot(d.id, s.p[0], s.p[2]);
+      // Dos sitios en el mismo punto (una carrera y su fila) valen igual: lo que cuenta es adónde lleva.
+      const there = near ? spotOf(d.id, near)! : null;
+      if (!there || Math.hypot(there.p[0] - s.p[0], there.p[2] - s.p[2]) > 0.01) {
+        ok = false;
+        console.log(`    ${d.id}/${id}: lleva a ${near}`);
+      }
+      const url = inviteLink(d.chunk, s.p[0], s.p[2], "es");
+      const route = url ? placeRoute(new URL(url).pathname) : null;
+      if (!url || !route || route.district !== d.id || !route.spot || !directPlace(d.id, route.spot) || new URL(url).searchParams.get("v") !== INVITE_TAG) {
+        ok = false;
+        console.log(`    ${d.id}/${id}: ${url}`);
+      }
+    }
+  }
+  check(ok, "invitar desde cada sitio de la guía lleva a ese sitio (con la etiqueta de las invitaciones)");
+  const arcade = (layout.districts as { id: string; chunk: string }[]).find((d) => d.id === "arcade")!;
+  const far = inviteLink(arcade.chunk, 5000, 5000, "en");
+  check(far === `https://xenxo.io/en/d/arcade?v=${INVITE_TAG}` && INVITE_NEAR_M > 30, "lejos de todos los sitios, a la entrada del distrito (y en el idioma de quien invita)");
+  check(inviteLink("c_0_0", 30, 40, "es") === `https://xenxo.io/d/plaza?v=${INVITE_TAG}` && inviteLink("c_0_-1000", 0, 0, "es") === null, "desde la plaza, a la plaza; desde el nexo (a solas), nada");
+  check(inviteLink("c_1000_3", 0, 0, "es", (c) => (c === "c_1000_3" ? "mi-distrito" : null)) === `https://xenxo.io/d/mi-distrito?v=${INVITE_TAG}` && inviteLink("c_1000_4", 0, 0, "es", () => null) === null, "en un distrito de la comunidad, a su entrada (si se sabe cuál es)");
+  check(/^[a-z0-9][a-z0-9_-]{0,23}$/.test(INVITE_TAG), "la etiqueta vale como las de los enlaces (?v=)");
 }
 
 console.log(fails ? `\n${fails} fallos` : "\nTodo bien");
