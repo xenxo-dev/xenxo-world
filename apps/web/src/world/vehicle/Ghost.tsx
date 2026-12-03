@@ -4,14 +4,20 @@
  * salida del servidor, desde el segundo cajón, y no choca con nada (no entra en la física: es solo
  * un dibujo). Se monta escondido al llegar a un lugar con coches, como el propio, para que sus
  * shaders se compilen con el lugar (world/warm.ts). Nunca en las gafas (allí no hay coches).
+ *
+ * Si esta semana alguien tiene el mejor tiempo de esa carrera y dejó su carrera grabada, el fantasma
+ * es el suyo (net/house-rival.ts → `racedRival`). Y aquí se graba la mía mientras corro una ronda,
+ * por si con ella soy el n.º 1 de la semana (net/ghost-record.ts).
  */
 import { useEffect } from "react";
 import { useFrame } from "@react-three/fiber";
 import { activity } from "../../net/activity-store";
+import { ghostRecord } from "../../net/ghost-record";
 import { ghostPose, loadRivals, soloRival, type GhostPose } from "../../net/house-rival";
 import { world } from "../../net/world-store";
 import { applyCarPose, CarModel, createCarHandle, createCarPose } from "./CarModel";
 import { CAR } from "./car";
+import { drive, SEATED } from "./drive-state";
 
 /** El color del rival de la casa (el magenta de Arcade). */
 export const RIVAL_PAINT = "#ff4fd8";
@@ -28,6 +34,8 @@ export function HouseRival() {
   useFrame((_, dt) => {
     const lap = soloRival(activity.round);
     const r = activity.round;
+    // Mi carrera, por si con ella soy el n.º 1 de la semana (net/ghost-record.ts): solo mientras la corro.
+    ghostRecord.frame(r, r ? world.serverNow() - r.go_at : -1, drive.sim && SEATED.has(drive.phase) ? drive.sim.state : null);
     pose.visible = !!lap && !!r;
     if (lap && r) {
       ghostPose(lap, world.serverNow() - r.go_at, g);

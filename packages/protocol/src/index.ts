@@ -11,6 +11,7 @@
  *   - Posiciones de entidades RELATIVAS a su chunk (evita jitter de float32).
  */
 import { z } from "zod";
+import { GHOST_DELTA_MAX, GHOST_HZ, GHOST_MAX_FRAMES, GHOST_MAX_MS, GHOST_STRIDE } from "./ghost";
 import { WEAPON_IDS } from "./weapons";
 
 export const PROTOCOL_VERSION = 0 as const;
@@ -607,6 +608,27 @@ export const CheckpointMsg = envelope("CHECKPOINT", z.object({ entity_id: Entity
 export const ScoresRequestMsg = envelope("SCORES_GET", z.object({ entity_id: EntityId }));
 
 /*
+ * El fantasma del n.º 1 de la semana (§7): en una carrera de salida conjunta, la carrera grabada de
+ * quien va primero esta semana, para quien la corre solo. La forma y sus cuentas, en ghost.ts: un
+ * fotograma cada 1/10 s desde la salida, en enteros y como diferencia con el anterior.
+ */
+export const GhostWireSchema = z.object({
+  v: z.literal(1),
+  hz: z.literal(GHOST_HZ),
+  ms: z.number().int().min(0).max(GHOST_MAX_MS),
+  /** Cuándo pasó por cada puerta, de todas las vueltas (ms desde la salida). */
+  gates: z.array(z.number().int().min(0).max(GHOST_MAX_MS)).max(256),
+  d: z.array(z.number().int().min(-GHOST_DELTA_MAX).max(GHOST_DELTA_MAX)).max(GHOST_MAX_FRAMES * GHOST_STRIDE),
+});
+/** El fantasma de esta semana de una carrera (la de `owner`, como en su ROUND). Contesta GHOST. */
+export const GhostGetMsg = envelope("GHOST_GET", z.object({ owner: z.string().min(1).max(64), race: ActivityId }));
+/**
+ * Mi carrera grabada, cuando el servidor la pide (RACE `finish` con `ghost`): la ronda en la que la
+ * corrí y lo grabado. El servidor la compara con lo que él midió (tiempos y puertas) antes de guardarla.
+ */
+export const GhostPutMsg = envelope("GHOST_PUT", z.object({ race: ActivityId, round: z.number().int().min(0), lap: GhostWireSchema }));
+
+/*
  * Gente (§9 octies): reacciones, acciones en pareja y el modo pelea. Solo en lugares compartidos
  * (nunca en el nexo). El servidor comprueba siempre cercanía (con la última pose de cada sesión),
  * ritmo y consentimiento; el cliente solo pide.
@@ -767,6 +789,8 @@ export const ClientMessage = z.discriminatedUnion("type", [
   NpcHitMsg,
   NpcPairMsg,
   NpcHostingMsg,
+  GhostGetMsg,
+  GhostPutMsg,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessage>;
 
@@ -962,6 +986,11 @@ export const RaceMsg = envelope(
      * (`POST /me/weapons/check`).
      */
     loot: z.object({ weapon: WeaponIdSchema, fresh: z.boolean() }).optional(),
+    /**
+     * En una carrera de salida conjunta: con esta llegada es la primera de la semana. El servidor pide
+     * la carrera grabada (GHOST_PUT) para que corra como fantasma con quien vaya solo.
+     */
+    ghost: z.boolean().optional(),
   }),
 );
 /**
@@ -1001,6 +1030,22 @@ export const RoundMsg = envelope(
     per_lap: z.number().int().min(1),
     /** Ordenados por cómo van: más puertas y, a igualdad, quien pasó antes. */
     entrants: z.array(RoundEntrant).max(32),
+  }),
+);
+/**
+ * El fantasma de esta semana de una carrera (contesta a GHOST_GET, y a quien deja el suyo con
+ * GHOST_PUT): quién va primero, su tiempo y su carrera. Sin `lap`, esta semana aún no hay.
+ */
+export const GhostMsg = envelope(
+  "GHOST",
+  z.object({
+    owner: z.string(),
+    race: ActivityId,
+    week: z.string().optional(),
+    name: z.string().optional(),
+    player_no: z.number().int().min(0).optional(),
+    ms: z.number().int().min(0).optional(),
+    lap: GhostWireSchema.optional(),
   }),
 );
 /** Marcador (los 10 primeros): tiempo en ms en las carreras; fecha en la que se completó, en las búsquedas. */
@@ -1185,6 +1230,7 @@ export const ServerMessage = z.discriminatedUnion("type", [
   NpcStateMsg,
   NpcHitEventMsg,
   NpcPairEventMsg,
+  GhostMsg,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessage>;
 
@@ -1277,4 +1323,5 @@ export const GameManifest = z
   .strict();
 export type GameManifest = z.infer<typeof GameManifest>;
 export * from "./district-kit";
+export * from "./ghost";
 export * from "./weapons";

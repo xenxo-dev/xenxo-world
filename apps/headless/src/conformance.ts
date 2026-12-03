@@ -10,7 +10,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AVATAR_PRESETS } from "../../realtime/src/avatar-presets";
-import { BUDGETS, Emote, EMOTES, GameManifest, isWeaponId, LabelV1, msg, PLACES, WEAPON_IDS, WEAPONS } from "@xenxo/protocol";
+import { BUDGETS, Emote, EMOTES, encodeGhost, GameManifest, GHOST_HZ, isWeaponId, LabelV1, msg, PLACES, WEAPON_IDS, WEAPONS } from "@xenxo/protocol";
 import { XenxoClient } from "./client";
 import { makeBoxGlb, makeCoverPng, makeVrmMannequin, withExternalImage } from "./fixtures";
 import { Api } from "./http";
@@ -1615,6 +1615,153 @@ await scenario("carreras de salida conjunta: la parrilla forma la ronda, se sale
   g.close();
   w.close();
 }, 60_000);
+
+await scenario("fantasma del n.º 1 de la semana: quien hace con su cuenta el mejor tiempo de la semana de una carrera en coche manda su carrera grabada solo si el servidor la pide y cuadra con lo que midió; se guarda con las horas del servidor y la recibe quien la pide (GHOST_GET, una vez cada rato); más lento no se pide, y sale en su exportación", async () => {
+  if (!adminKey) return console.log("    (sin XENXO_ADMIN_KEY: se omite: la carrera de prueba la pone la administración)");
+  const chunkId = "c_1_0";
+  const tag = randomUUID().slice(0, 6);
+  const admin = await XenxoClient.connect({ baseUrl, chunkId, agentKey: adminKey });
+  const put = async (p: number[], extra: Record<string, unknown>) => {
+    const r = await admin.mutate({ op: "SPAWN", components: { "transform@1": { p, r: [0, 0, 0, 1], s: [1, 1, 1], parent: null }, ...extra } });
+    assert(r.type === "ACK", `spawn de la carrera: ${JSON.stringify(r.payload)}`);
+    return (r.payload as { entity_id: string }).entity_id;
+  };
+  // Una vuelta en coche: un punto a 40 m de la parrilla y la meta a medio camino.
+  const race = `h${tag}`;
+  const U = [-92, 0, 60], P = [-90, 0, 20], F = [-90, 0, 45];
+  const start = await put([-90, 0, 60], { "checkpoint@1": { race, role: "start", radius: 6, vehicle: "car", mode: "grid", laps: 1, grid: [[-92, 0, 60], [-88, 0, 60]] } });
+  const cp = await put(P, { "checkpoint@1": { race, role: "cp", order: 1, radius: 6 } });
+  const fin = await put(F, { "checkpoint@1": { race, role: "finish", radius: 6 } });
+  admin.close();
+
+  const api = new Api(baseUrl);
+  const name = `conf ${randomUUID().slice(0, 6)}`;
+  await api.register(name);
+  const u = await XenxoClient.connect({ baseUrl, chunkId, token: api.token });
+  const g = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-fantasma" });
+  const mine = (m: { payload: { race: string } }) => m.payload.race === race;
+  const errorOf = (cl: XenxoClient, id: string) => cl.next("ERROR", (m) => m.payload.ref === id);
+  const why = (m: { payload: { detail?: unknown } }) => (m.payload.detail as { reason?: string; why?: string } | undefined) ?? {};
+
+  // Nadie manda su carrera si el servidor no se la ha pedido.
+  const fakeId = randomUUID();
+  const fake = errorOf(g, fakeId);
+  g.sendRaw(msg("GHOST_PUT", { race, round: 0, lap: encodeGhost({ hz: GHOST_HZ, ms: 2000, gates: [1000, 2000], frames: Array.from({ length: 21 }, () => [-90, 0, 40, 0, 0, 0, 1, 20]).flat() }) }, { id: fakeId }));
+  const e0 = await fake;
+  assert(e0.payload.code === "forbidden" && why(e0).reason === "ghost" && why(e0).why === "unasked", `sin que se pida, no se guarda (${JSON.stringify(e0.payload)})`);
+
+  /**
+   * Corre la carrera solo con la cuenta, como la web: grabando dónde va el coche con la hora del
+   * servidor (cada ROUND trae la suya) y cuándo manda cada puerta. Devuelve la ronda, la llegada y lo grabado
+   * a 10 por segundo desde la salida (net/ghost-record.ts).
+   */
+  const run = async (from: number[], speed: number, onGrid?: (owner: string) => Promise<void>) => {
+    const track: number[][] = [];
+    let offset = 0;
+    const car = (p: number[], v: number) => {
+      u.pose([p[0]!, 1.2, p[2]!], 0, undefined, { p: [p[0]!, 0, p[2]!], inside: true });
+      track.push([Date.now() + offset, p[0]!, p[2]!, v]);
+    };
+    const drive = async (a: number[], b: number[], v: number) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0]! - a[0]!, b[2]! - a[2]!) / (v * 0.2)));
+      for (let i = 1; i <= n; i++) {
+        car([a[0]! + ((b[0]! - a[0]!) * i) / n, 0, a[2]! + ((b[2]! - a[2]!) * i) / n], v);
+        await sleep(200);
+      }
+    };
+    await drive(from, U, 15);
+    const opened = u.next("ROUND", (m) => mine(m) && m.payload.state === "countdown", 8000);
+    u.sendRaw(msg("CHECKPOINT", { entity_id: start }, { id: randomUUID() }));
+    const r = (await opened).payload;
+    offset = r.now - Date.now();
+    track.length = 0;
+    await onGrid?.(r.owner);
+    const go = u.next("ROUND", (m) => mine(m) && m.payload.round === r.round && m.payload.state === "running", 12_000);
+    while (Date.now() + offset < r.go_at + 300) {
+      car(U, 0);
+      await sleep(300);
+    }
+    await go;
+    const gates: number[] = [];
+    await drive(U, P, speed);
+    gates.push(Date.now() + offset - r.go_at);
+    u.sendRaw(msg("CHECKPOINT", { entity_id: cp }, { id: randomUUID() }));
+    await drive(P, F, speed);
+    const finished = u.next("RACE", (m) => mine(m) && m.payload.state === "finish", 8000);
+    gates.push(Date.now() + offset - r.go_at);
+    u.sendRaw(msg("CHECKPOINT", { entity_id: fin }, { id: randomUUID() }));
+    const done = (await finished).payload;
+    car(F, 0);
+    const frames: number[] = [];
+    for (let t = 0; t <= (done.ms ?? 0) + 300; t += 100) {
+      const at = r.go_at + t;
+      const j = track.findIndex((s) => s[0]! >= at);
+      const a = track[Math.max(0, j < 0 ? track.length - 1 : j - 1)]!, b = track[j < 0 ? track.length - 1 : j]!;
+      const k = b[0]! > a[0]! ? Math.min(1, Math.max(0, (at - a[0]!) / (b[0]! - a[0]!))) : 1;
+      frames.push(a[1]! + (b[1]! - a[1]!) * k, 0, a[2]! + (b[2]! - a[2]!) * k, 0, 0, 0, 1, a[3]! + (b[3]! - a[3]!) * k);
+    }
+    return { r, done, gates, frames };
+  };
+
+  // En la parrilla, solo: aún no hay fantasma de esta carrera (como la web, se pide al ponerse).
+  let owner = "";
+  const first = await run([-92, 0, 70], 30, async (o) => {
+    owner = o;
+    const none = u.next("GHOST", (m) => mine(m), 4000);
+    u.sendRaw(msg("GHOST_GET", { owner: o, race }, { id: randomUUID() }));
+    const p = (await none).payload;
+    assert(p.lap === undefined && p.ms === undefined, "esta semana aún no hay fantasma de esta carrera");
+  });
+  assert(first.done.ghost === true && first.done.rank === 1, `el mejor tiempo de la semana con cuenta: el servidor pide la carrera grabada (${JSON.stringify(first.done)})`);
+  const ms = first.done.ms!;
+  // Con las puertas un segundo tarde (dentro de lo que se tolera): se guardan las horas que midió el servidor.
+  const lap = encodeGhost({ hz: GHOST_HZ, ms, gates: first.gates.map((t) => t + 1000), frames: first.frames });
+  const wrongId = randomUUID();
+  const wrong = errorOf(u, wrongId);
+  u.sendRaw(msg("GHOST_PUT", { race, round: first.r.round + 1000, lap }, { id: wrongId }));
+  assert(why(await wrong).why === "unasked", "la de otra ronda, no");
+  const far = encodeGhost({ hz: GHOST_HZ, ms, gates: first.gates, frames: first.frames.map((v, i) => (i % 8 === 0 ? v + 60 : v)) });
+  const bentId = randomUUID();
+  const bent = errorOf(u, bentId);
+  const saved = u.next("GHOST", (m) => mine(m) && m.payload.lap !== undefined, 6000);
+  u.sendRaw(msg("GHOST_PUT", { race, round: first.r.round, lap: far }, { id: bentId }));
+  const eb = await bent;
+  assert(eb.payload.code === "forbidden" && why(eb).why === "path", `una carrera que no pasa por las puertas, no (${JSON.stringify(eb.payload)})`);
+  // Pedida una vez: tras el intento que no cuadra ya no vale ninguna (otra carrera, otra petición).
+  const lateId = randomUUID();
+  const late = errorOf(u, lateId);
+  u.sendRaw(msg("GHOST_PUT", { race, round: first.r.round, lap }, { id: lateId }));
+  assert(why(await late).why === "unasked", "se pide una vez: lo que llega después no vale");
+  void saved.catch(() => undefined);
+
+  // Otra carrera, algo más rápida (sigue siendo la mejor de la semana): ahora sí, bien hecha.
+  const second = await run(F, 36);
+  assert(second.done.ghost === true && (second.done.ms ?? Infinity) <= ms, `la mejor de la semana otra vez: se vuelve a pedir (${JSON.stringify(second.done)})`);
+  {
+    const ms2 = second.done.ms!;
+    const good = u.next("GHOST", (m) => mine(m) && m.payload.lap !== undefined, 6000);
+    u.sendRaw(msg("GHOST_PUT", { race, round: second.r.round, lap: encodeGhost({ hz: GHOST_HZ, ms: ms2, gates: second.gates.map((t) => t + 1000), frames: second.frames }) }, { id: randomUUID() }));
+    const gp = (await good).payload;
+    assert(gp.name === name && gp.ms === ms2 && /^\d{4}-W\d{2}$/.test(gp.week ?? "") && gp.lap!.d.length === second.frames.length, "se guarda con su nombre, su tiempo y la semana, y se contesta con ella");
+    assert(gp.lap!.ms === ms2 && gp.lap!.gates.length === 2 && gp.lap!.gates.every((t, i) => Math.abs(t - second.gates[i]!) < 400), "con el tiempo y las horas de las puertas que midió el servidor (no las que mandó el cliente)");
+    // Quien llega y corre solo la recibe; pedirla otra vez enseguida, no.
+    const got = g.next("GHOST", (m) => mine(m), 4000);
+    g.sendRaw(msg("GHOST_GET", { owner, race }, { id: randomUUID() }));
+    const gg = (await got).payload;
+    assert(gg.name === name && gg.ms === ms2 && gg.lap?.d.length === gp.lap!.d.length, "quien la pide recibe el fantasma de la semana");
+    const againId = randomUUID();
+    const again = errorOf(g, againId);
+    g.sendRaw(msg("GHOST_GET", { owner, race }, { id: againId }));
+    assert((await again).payload.code === "rate_limited", "y pedirla otra vez enseguida, no (viaja entera)");
+    // Más lento no se pide.
+    const third = await run(F, 12);
+    assert(third.done.ghost === undefined && (third.done.ms ?? 0) > ms2, `más lento que el fantasma de la semana: no se pide (${JSON.stringify(third.done)})`);
+    const exp = await api.call<{ activities: { chunk: string; ghosts?: { race_key: string; ms: number }[] }[] }>("GET", "/me/export");
+    assert(exp.ok && exp.data.activities.some((a) => a.ghosts?.some((x) => x.race_key.endsWith(`:${race}`) && x.ms === ms2)), "y su carrera grabada sale en su exportación");
+  }
+  u.close();
+  g.close();
+}, 120_000);
 
 await scenario("juegos de pillar: los corros del sistema (pilla-pilla en Vertical, infección en Cero); en uno de prueba, quedarse en el corro forma la ronda (pasar por encima no), empieza a la hora del servidor, quien la lleva espera, el toque cuenta solo de cerca y sin devolución, quien sale de la zona se queda fuera, a quien llega se le cuenta lo que hay en juego y gana quien menos la llevó, con su punto en el marcador", async () => {
   // Los del sistema, con su corro (tag@1) y su marcador de puntos de la semana.

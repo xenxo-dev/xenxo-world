@@ -49,6 +49,9 @@ import {
   usableWeapons,
   WEAPONS,
   type WeaponId,
+  checkGhost,
+  GHOST_MAX_MS,
+  type GhostWire,
 } from "@xenxo/protocol";
 import type { Env } from "./index";
 import { randomId, type Principal } from "./auth";
@@ -151,6 +154,22 @@ const CHAT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const CHAT_KEEP = 2000;
 const CHAT_TRIM_EVERY = 100;
 const MAX_MESSAGE_BYTES = 64 * 1024;
+/** El fantasma de la semana: cada sesión lo pide como mucho una vez por carrera cada tanto (ms). */
+const GHOST_ASK_GAP_MS = 20_000;
+/** Y la carrera grabada que se pide al llegar tiene que llegar antes de esto (ms). */
+const GHOST_PUT_MS = 120_000;
+
+/** A quién se le ha pedido su carrera grabada y con qué se compara (lo que midió el servidor). */
+interface GhostWant {
+  key: string;
+  race: string;
+  round: number;
+  ms: number;
+  at: number;
+  /** Cuándo pasó por cada puerta (ms desde la salida) y dónde está cada una, en el mismo orden. */
+  times: number[];
+  points: number[][];
+}
 /**
  * Mensajes por conexión (de cualquier tipo): un cubo de MSG_BURST que se rellena a MSG_RATE por
  * segundo; cada 8 KB cuentan uno más. Quien lo vacía se queda sin conexión (4008). Las poses a 15 Hz,
@@ -255,7 +274,7 @@ export interface ChunkDump {
   stands: { project_id: string; slot: number }[];
   chat: { id: string; ts: number; sender: string; kind: string; display_name: string; session_id: string; text: string; hidden: number }[];
   /** Actividades: lo recogido, las búsquedas completas y los mejores tiempos (activities.ts). */
-  activities?: { collected: Record<string, unknown>[]; hunts: Record<string, unknown>[]; races: Record<string, unknown>[]; points?: Record<string, unknown>[]; race_weeks?: Record<string, unknown>[]; loot?: Record<string, unknown>[] };
+  activities?: { collected: Record<string, unknown>[]; hunts: Record<string, unknown>[]; races: Record<string, unknown>[]; points?: Record<string, unknown>[]; race_weeks?: Record<string, unknown>[]; loot?: Record<string, unknown>[]; ghosts?: Record<string, unknown>[] };
   /** Distrito de la comunidad: lo que es (con lo del sistema que lleva). Ausente en los demás. */
   community?: string | null;
   /** Zona de pruebas: de quién es cada pieza y de qué día (sin esto no se vaciaría sola al cambiar de servidor). */
@@ -294,6 +313,14 @@ export class ChunkRoom extends DurableObject<Env> {
   private rounds: Round[] = [];
   private roundSeq = 0;
   private roundTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  /**
+   * El fantasma del n.º 1 de la semana (§7): a quién se le ha pedido su carrera grabada (acaba de
+   * hacer el mejor tiempo de la semana) y con qué se compara: lo que midió el servidor. En memoria:
+   * la carrera llega enseguida o no llega.
+   */
+  private ghostWanted = new Map<string, GhostWant>();
+  /** Cuándo pidió cada sesión el fantasma de cada carrera (sesión:carrera → ms): uno cada rato. */
+  private ghostAsked = new Map<string, number>();
   private mutationLog = new Map<string, number[]>();
   private chatLog = new Map<string, number[]>();
   private activityLog = new Map<string, number[]>();
@@ -735,6 +762,10 @@ export class ChunkRoom extends DurableObject<Env> {
         return this.handleNpcPair(ws, att, m.id, m.payload.npc, m.payload.kind);
       case "NPC_HOSTING":
         return this.handleNpcHosting(ws, att, m.payload.on);
+      case "GHOST_GET":
+        return this.handleGhostGet(ws, att, m.id, m.payload.owner, m.payload.race);
+      case "GHOST_PUT":
+        return this.handleGhostPut(ws, att, m.id, m.payload.race, m.payload.round, m.payload.lap);
     }
   }
 
@@ -749,6 +780,7 @@ export class ChunkRoom extends DurableObject<Env> {
   private dropSession(ws: WebSocket) {
     const att = ws.deserializeAttachment() as Attachment | null;
     if (!att) return;
+    this.ghostWanted.delete(att.session_id);
     this.poses.delete(att.session_id);
     this.dirty.delete(att.session_id);
     this.lastPoseAt.delete(att.session_id);
@@ -1485,6 +1517,7 @@ export class ChunkRoom extends DurableObject<Env> {
         points: this.sql.exec("SELECT * FROM act_points").toArray(),
         race_weeks: this.sql.exec("SELECT * FROM act_race_week").toArray(),
         loot: this.sql.exec("SELECT * FROM act_loot").toArray(),
+        ghosts: this.sql.exec("SELECT * FROM act_ghost").toArray(),
       },
     };
   }
@@ -1544,6 +1577,10 @@ export class ChunkRoom extends DurableObject<Env> {
         this.sql.exec("DELETE FROM act_points");
         for (const r of (d.activities.points ?? []) as { board_key: string; day: string; sub: string; name: string; player_no: number | null; points: number; ts: number }[]) {
           this.sql.exec("INSERT OR IGNORE INTO act_points (board_key, day, sub, name, player_no, points, ts) VALUES (?, ?, ?, ?, ?, ?, ?)", r.board_key, r.day, r.sub, r.name, r.player_no, r.points, r.ts);
+        }
+        this.sql.exec("DELETE FROM act_ghost");
+        for (const r of (d.activities.ghosts ?? []) as { race_key: string; week: string; sub: string; name: string; player_no: number | null; ms: number; lap: string; ts: number }[]) {
+          this.sql.exec("INSERT OR IGNORE INTO act_ghost (race_key, week, sub, name, player_no, ms, lap, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", r.race_key, r.week, r.sub, r.name, r.player_no, r.ms, r.lap, r.ts);
         }
         this.sql.exec("DELETE FROM act_loot");
         for (const r of (d.activities.loot ?? []) as { sub: string; weapon: string; race_key: string; ts: number }[]) {
@@ -1693,6 +1730,7 @@ export class ChunkRoom extends DurableObject<Env> {
       this.sql.exec("DELETE FROM act_race_week WHERE sub = ?", owner);
       this.sql.exec("DELETE FROM act_points WHERE sub = ?", owner);
       this.sql.exec("DELETE FROM act_loot WHERE sub = ?", owner);
+      this.sql.exec("DELETE FROM act_ghost WHERE sub = ?", owner);
       this.sql.exec("DELETE FROM sandbox WHERE owner = ?", owner);
       // Del registro se va quién y lo que escribió (rótulos…); de la idempotencia, sus claves.
       this.sql.exec("UPDATE events SET actor = 'deleted', data = NULL WHERE actor = ?", owner);
@@ -1806,6 +1844,11 @@ export class ChunkRoom extends DurableObject<Env> {
       weekly_times: this.sql.exec("SELECT race_key, week, ms, ts FROM act_race_week WHERE sub = ?", sub).toArray(),
       daily_points: this.sql.exec("SELECT board_key, day, points FROM act_points WHERE sub = ?", sub).toArray(),
       loot: this.sql.exec<{ weapon: string; race_key: string; ts: number }>("SELECT weapon, race_key, ts FROM act_loot WHERE sub = ? ORDER BY ts", sub).toArray(),
+      // Su carrera grabada, si es el fantasma de la semana de alguna carrera (lo grabado va entero).
+      ghosts: this.sql
+        .exec<{ race_key: string; week: string; ms: number; lap: string; ts: number }>("SELECT race_key, week, ms, lap, ts FROM act_ghost WHERE sub = ?", sub)
+        .toArray()
+        .map((r) => ({ race_key: r.race_key, week: r.week, ms: r.ms, ts: r.ts, lap: JSON.parse(r.lap) as unknown })),
       sandbox_pieces: this.sql
         .exec<{ entity_id: string; day: string; data: string }>("SELECT s.entity_id, s.day, e.data FROM sandbox s JOIN entities e ON e.entity_id = s.entity_id WHERE s.owner = ?", sub)
         .toArray()
@@ -2028,10 +2071,86 @@ export class ChunkRoom extends DurableObject<Env> {
     }
     if (res === "finish" && e.ranked && e.ms !== undefined) {
       const { best, rank } = this.recordRace(att, key, e.ms, now);
-      this.send(ws, msg("RACE", { race: cp.race, state: "finish", ms: e.ms, best, rank }));
+      // La mejor de la semana: que mande su carrera grabada, para correr como fantasma con quien vaya
+      // solo. Solo en coche: el fantasma es un coche.
+      const ghost = conf.vehicle === "car" && this.ghostWorthy(key, e.ms, now);
+      if (ghost) {
+        const lap = [...cps.map((c) => c.p), finish.p];
+        this.ghostWanted.set(sid, {
+          key, race: cp.race, round: running.id, ms: e.ms, at: now,
+          times: (e.times ?? []).slice(), points: Array.from({ length: running.laps }, () => lap).flat(),
+        });
+      }
+      this.send(ws, msg("RACE", { race: cp.race, state: "finish", ms: e.ms, best, rank, ...(ghost ? { ghost: true } : {}) }));
     }
     if (roundOver(running, now)) this.endRound(running, now);
     else this.sendRound(running, now);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* El fantasma del n.º 1 de la semana (§7)                            */
+  /* ---------------------------------------------------------------- */
+
+  /** ¿Con este tiempo es la mejor de la semana de esa carrera (y mejor que el fantasma que haya)? */
+  private ghostWorthy(key: string, ms: number, now: number): boolean {
+    if (ms > GHOST_MAX_MS) return false;
+    const week = isoWeek(now);
+    const min = this.sql.exec<{ ms: number | null }>("SELECT MIN(ms) AS ms FROM act_race_week WHERE race_key = ? AND week = ?", key, week).one().ms;
+    if (min === null || ms > min) return false;
+    const g = this.sql.exec<{ ms: number; week: string }>("SELECT ms, week FROM act_ghost WHERE race_key = ?", key).toArray()[0];
+    return !g || g.week !== week || ms < g.ms;
+  }
+
+  /** El fantasma de esta semana de una carrera, tal como viaja (sin `lap` si no hay). El de otra semana se borra. */
+  private ghostPayload(owner: string, race: string, now: number) {
+    const key = activityKey(owner, race);
+    const row = this.sql
+      .exec<{ week: string; name: string; player_no: number | null; ms: number; lap: string }>("SELECT week, name, player_no, ms, lap FROM act_ghost WHERE race_key = ?", key)
+      .toArray()[0];
+    if (row && row.week !== isoWeek(now)) this.sql.exec("DELETE FROM act_ghost WHERE race_key = ?", key);
+    if (!row || row.week !== isoWeek(now)) return { owner, race };
+    return { owner, race, week: row.week, name: row.name, ...(row.player_no != null ? { player_no: row.player_no } : {}), ms: row.ms, lap: JSON.parse(row.lap) as GhostWire };
+  }
+
+  /** Quien va a correr solo pide el fantasma (uno por carrera cada rato: viaja entero, unos 17 KB). */
+  private handleGhostGet(ws: WebSocket, att: Attachment, ref: string | undefined, owner: string, race: string) {
+    const now = Date.now();
+    const k = `${att.session_id}:${owner}:${race}`;
+    if (now - (this.ghostAsked.get(k) ?? -Infinity) < GHOST_ASK_GAP_MS) return this.sendError(ws, ref, "rate_limited", "ya lo tienes: espera un poco para pedirlo otra vez");
+    this.ghostAsked.set(k, now);
+    if (this.ghostAsked.size > 2000) for (const [key, t] of this.ghostAsked) if (now - t > GHOST_ASK_GAP_MS) this.ghostAsked.delete(key);
+    this.send(ws, msg("GHOST", this.ghostPayload(owner, race, now)));
+  }
+
+  /**
+   * La carrera grabada que el servidor pidió (RACE `finish` con `ghost`). Solo se guarda si es la de
+   * esa ronda, llega a tiempo, cuadra con lo que midió el servidor (lo que tardó, cuándo pasó por cada
+   * puerta y que entonces estaba en ella: `checkGhost`) y sigue siendo la mejor de la semana.
+   */
+  private handleGhostPut(ws: WebSocket, att: Attachment, ref: string | undefined, race: string, round: number, lap: GhostWire) {
+    const now = Date.now();
+    const want = this.ghostWanted.get(att.session_id);
+    if (!want || want.race !== race || want.round !== round || now - want.at > GHOST_PUT_MS) {
+      return this.sendError(ws, ref, "forbidden", "no se ha pedido esa carrera", { reason: "ghost", why: "unasked" });
+    }
+    this.ghostWanted.delete(att.session_id);
+    const why = checkGhost(lap, want);
+    if (why) return this.sendError(ws, ref, "forbidden", "esa carrera no cuadra con lo que midió el servidor", { reason: "ghost", why });
+    const [owner] = this.ownerRace(want.key);
+    if (!this.ghostWorthy(want.key, want.ms, now)) return this.send(ws, msg("GHOST", this.ghostPayload(owner, race, now)));
+    // Se guarda con lo que midió el servidor: su tiempo y cuándo pasó por cada puerta.
+    const saved: GhostWire = { ...lap, ms: want.ms, gates: want.times };
+    this.sql.exec(
+      "INSERT OR REPLACE INTO act_ghost (race_key, week, sub, name, player_no, ms, lap, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      want.key, isoWeek(now), att.principal.sub, att.principal.name ?? att.display_name, att.principal.no ?? null, want.ms, JSON.stringify(saved), now,
+    );
+    this.send(ws, msg("GHOST", this.ghostPayload(owner, race, now)));
+  }
+
+  /** La clave de una carrera (`activityKey`) otra vez en dueño y carrera. */
+  private ownerRace(key: string): [string, string] {
+    const i = key.lastIndexOf(":");
+    return i < 0 ? ["system", key] : [key.slice(0, i), key.slice(i + 1)];
   }
 
   /** La salida: quien no está en la parrilla (o no va en coche, si toca) se queda fuera. */

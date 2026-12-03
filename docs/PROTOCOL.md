@@ -139,6 +139,8 @@ Las medidas de los modelos de la gente las da `GET /assets/<hash>/meta`. Moverlo
 | `PING` | `t` | |
 | `COLLECT` | `entity_id` | Estoy en este objeto de búsqueda. Solo personas registradas. El servidor mira la última pose de la sesión (reciente y a menos del radio + 2,5 m) y responde `COLLECTED`. Tras un salto, `forbidden` con `detail.reason = "jump"` durante 15 s |
 | `CHECKPOINT` | `entity_id` | Estoy en este punto de carrera. La salida empieza a contar (en el servidor); un `cp` cuenta solo si es el que toca; la meta, solo con todos y si no se ha ido más rápido que 14 m/s en línea recta. Responde `RACE` (o nada si no toca). Como `COLLECT`, no cuenta tras un salto. En una carrera de salida conjunta (`checkpoint@1.mode = "grid"`) vale también sin cuenta: en la salida apunta a la ronda que se está formando y en un punto o en la meta cuenta la puerta que toca; la respuesta es `ROUND`, a todo el lugar (ver «Carreras de salida conjunta») |
+| `GHOST_GET` | `owner`, `race` | El fantasma de esta semana de una carrera de salida conjunta (ver «El fantasma del n.º 1 de la semana»). Responde `GHOST`. Una vez por carrera cada 20 s por sesión (`rate_limited`) |
+| `GHOST_PUT` | `race`, `round`, `lap` (`{v: 1, hz: 10, ms, gates[], d[]}`) | Mi carrera grabada, solo cuando el servidor la pide (`RACE` `finish` con `ghost`). Si no la ha pedido, es de otra ronda, llega tarde o no cuadra con lo que midió: `forbidden` con `detail.reason = "ghost"` y `detail.why`. Responde `GHOST` |
 | `SCORES_GET` | `entity_id` (un `scoreboard@1`) | Responde `SCORES`. Cuenta en el mismo tope que `COLLECT` y `CHECKPOINT` (40 cada 10 s por sesión, `rate_limited`); las filas pueden tener unos segundos |
 | `CHAT` | `text` (1–280) | Solo personas registradas y agentes (los invitados reciben `forbidden`). Máx. 5 cada 10 s (`rate_limited`). El servidor normaliza el texto (NFKC) y quita caracteres de control y de formato (bidi, anchura cero…), rellenos invisibles, pilas de marcas combinadas y espacios de más. Lo mismo con el `display_name` de los invitados |
 | `REACT` | `kind` | Reacción flotante (§9 octies). Máx. una cada 600 ms. No en el nexo |
@@ -266,6 +268,34 @@ Neón y el Circuito Vértigo de Arcade, en coche). No se corre contra el reloj c
   vertical, así que para el servidor no es un salto (ver «Movimiento»), y mientras tanto no avisa de
   ningún punto.
 
+#### El fantasma del n.º 1 de la semana
+
+Quien corre solo una carrera de salida conjunta en coche corre contra un coche fantasma: la carrera
+grabada de quien tiene esta semana (ISO, en UTC) el mejor tiempo de esa carrera. Si aún no hay, la
+web pone el suyo (el rival de la casa, que no viaja). El fantasma no choca ni cuenta para nada.
+
+- **Se pide.** Cuando una cuenta llega con el mejor tiempo de la semana de esa carrera (y mejor que
+  el fantasma que haya), su `RACE` `finish` lleva `ghost: true`. Solo en las carreras en coche y de
+  dos minutos como mucho.
+- **Se manda.** El cliente contesta una vez con `GHOST_PUT`: la ronda y lo grabado. Lo grabado son
+  fotogramas a 10 por segundo desde la salida, con la hora del servidor: posición (cm), giro (en
+  milésimas) y velocidad (dm/s), en enteros y cada uno como diferencia con el anterior (`d`, ocho
+  valores por fotograma). Lleva también el tiempo (`ms`) y cuándo pasó por cada puerta (`gates`, ms
+  desde la salida). En el protocolo, `encodeGhost` y `decodeGhost`. Una carrera de un minuto ocupa
+  unos 17 KB.
+- **Se comprueba.** El servidor solo la acepta si la pidió a esa sesión para esa ronda y llega antes
+  de 2 minutos. Además tiene que cuadrar con lo que él midió: el tiempo y las horas de las puertas,
+  con 2,5 s de margen; tantos fotogramas como dure; dentro del distrito y con giros de verdad; y, a la
+  hora en que el servidor contó cada puerta, a menos de 25 m de ella (`checkGhost`). Se pide una
+  sola vez: tras un intento que no cuadra, ninguno vale. Si mientras tanto otro ha hecho un tiempo
+  mejor, no se guarda y se contesta con el que hay.
+- **Se guarda.** Con el nombre, el número y el tiempo de la cuenta, y con las horas de las puertas
+  que midió el servidor: una por carrera. La de otra semana ya no se da, y se borra la siguiente vez
+  que se pide. Sale en la exportación de sus datos y se borra con la cuenta.
+- **Se reparte.** La web la pide con `GHOST_GET` al ponerse sola en la parrilla y la dibuja con la
+  hora de salida de la ronda. Desde la salida corre contra el mismo fantasma hasta el final, aunque
+  mientras tanto cambie.
+
 ### Servidor → cliente
 
 | Tipo | Payload |
@@ -282,8 +312,9 @@ Neón y el Circuito Vértigo de Arcade, en coche). No se corre contra el reloj c
 | `CHAT_REMOVED` | `id` (moderación o supresión de cuenta) |
 | `PROGRESS` | `collected` (ids), `best` (ms por salida) | Tras el SNAPSHOT, a personas registradas: lo que ya tienen en este lugar |
 | `COLLECTED` | `entity_id`, `set`, `count`, `total`, `complete`, `note?` | Un objeto recogido (con su `note`, si la tiene) |
-| `RACE` | `race`, `state` (`start` \| `cp` \| `finish` \| `reset`), `next?`, `total?`, `ms?`, `best?`, `rank?`, `loot?` | La carrera de esta sesión. `reset` = anulada (demasiado rápida). `loot` = `{weapon, fresh}`: en las carreras con cofre, el arma que ha salido en la meta y si es nueva para la cuenta (§9 octies ter) |
+| `RACE` | `race`, `state` (`start` \| `cp` \| `finish` \| `reset`), `next?`, `total?`, `ms?`, `best?`, `rank?`, `loot?`, `ghost?` | La carrera de esta sesión. `reset` = anulada (demasiado rápida). `loot` = `{weapon, fresh}`: en las carreras con cofre, el arma que ha salido en la meta y si es nueva para la cuenta (§9 octies ter). `ghost` = con esta llegada es la mejor de la semana: el servidor pide la carrera grabada (`GHOST_PUT`; ver «El fantasma del n.º 1 de la semana») |
 | `ROUND` | `race`, `owner`, `round`, `state` (`countdown` \| `running` \| `done`), `now`, `go_at`, `laps`, `per_lap`, `entrants[]` (`session_id`, `name`, `player_no?`, `slot?`, `gates`, `at?`, `ms?`, `out?`) | Una ronda de una carrera de salida conjunta, a todo el lugar (ver «Carreras de salida conjunta»). `now` y `go_at`, en el reloj del servidor (ms). `entrants`, ordenados por cómo van: quien ha llegado (por su tiempo `ms`), quien corre (más puertas `gates` y, a igualdad, antes: `at`) y quien está fuera (`out`). Un cliente que no lo conozca lo ignora |
+| `GHOST` | `owner`, `race`, `week?`, `name?`, `player_no?`, `ms?`, `lap?` | El fantasma de esta semana de una carrera: quién va primero, su tiempo y su carrera grabada (`lap`, como en `GHOST_PUT`, con las horas de las puertas que midió el servidor). Sin `lap`, esta semana aún no hay. Un cliente que no lo conozca lo ignora |
 | `SCORES` | `entity_id`, `kind`, `period?`, `rows` (`name`, `player_no?`, `value`, `ts`) | Los 10 primeros: tiempo en ms (carreras), fecha en que se completó (búsquedas), puntos del tramo (`points`, días UTC) o piezas construidas (`builds`: `name` es el proyecto, `ts` la última) |
 | `TILES` | `entity_id`, `round`, `state` (`show` \| `won` \| `lost` \| `idle`), `lit`, `done`, `ms_left?` | Estado de un tablero de baldosas, a todo el lugar. Índice de baldosa = fila × `cols` + columna, desde la esquina noroeste |
 | `REACTION` | `session_id`, `kind` | Alguien ha reaccionado (a quien esté cerca) |

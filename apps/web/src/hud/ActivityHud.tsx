@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { t, useLang } from "../i18n";
 import { accountToken } from "../net/account";
 import { activity, formatRaceTime, useActivity, type RoundState } from "../net/activity-store";
-import { rivalLap, soloRival } from "../net/house-rival";
+import { racedRival, soloRival, type Raced, type WeeklyGhost } from "../net/house-rival";
 import { myRun, roundFresh } from "../net/round";
 import { world } from "../net/world-store";
 import { self } from "../world/self";
@@ -12,15 +12,24 @@ const box = "rounded-2xl border border-cal/15 bg-noche/80 backdrop-blur";
 /** «+1,2 s» / «−0,8 s» (lo que me saca o le saco al rival de la casa). */
 const gapText = (ms: number) => `${ms > 0 ? "+" : "−"}${(Math.abs(ms) / 1000).toFixed(1)} s`;
 
-/** Corriendo solo: cuánto le saco al rival de la casa en la última puerta. */
-function RivalLine() {
+/** Corriendo solo: cuánto le saco al fantasma (el n.º 1 de la semana o el rival de la casa) en la última puerta. */
+function RivalLine({ who }: { who: WeeklyGhost | "house" }) {
   const r = activity.rival;
-  if (!r) return <div className={`${box} px-3 py-1 text-xs text-cal/80`}>{t("rival.racing")}</div>;
+  if (!r) return <div className={`${box} px-3 py-1 text-xs text-cal/80`}>{who === "house" ? t("rival.racing") : t("rival.weekly.racing", { name: who.name })}</div>;
   return (
     <div className={`${box} px-3 py-1 text-xs text-cal/80`}>
-      {t("rival.name")} <span className={`display tabular-nums ${r.gap > 0 ? "text-rosa" : "text-lime-200"}`}>{gapText(r.gap)}</span>
+      {who === "house" ? t("rival.name") : t("rival.weekly.name", { name: who.name })}{" "}
+      <span className={`display tabular-nums ${r.gap > 0 ? "text-rosa" : "text-lime-200"}`}>{gapText(r.gap)}</span>
     </div>
   );
+}
+
+/** Al llegar, corriendo solo: si le he ganado al fantasma y por cuánto. */
+function rivalResult(ms: number, raced: Raced): string {
+  const won = ms < raced.lap.ms;
+  const vars = { time: formatRaceTime(raced.lap.ms), gap: gapText(ms - raced.lap.ms).replace(/^[+−]/, "") };
+  if (raced.who === "house") return t(won ? "rival.beat" : "rival.lost", vars);
+  return t(won ? "rival.weekly.beat" : "rival.weekly.lost", { ...vars, name: raced.who.name });
 }
 
 /**
@@ -31,6 +40,8 @@ function RivalLine() {
 function RoundPanel({ r, onSignup }: { r: RoundState; onSignup: () => void }) {
   const me = world.sessionId;
   const left = r.go_at - world.serverNow();
+  // Contra quién corro solo (fijo desde la salida: si al llegar el fantasma pasa a ser yo, el resultado sigue siendo contra quien corrí).
+  const raced = racedRival(r);
   if (!r.mine) {
     if (r.state !== "countdown" || left <= 0 || !self.driving) return null;
     return <div className={`${box} px-4 py-2 text-sm text-cal`}>{t("round.forming", { s: Math.ceil(left / 1000) })}</div>;
@@ -41,7 +52,11 @@ function RoundPanel({ r, onSignup }: { r: RoundState; onSignup: () => void }) {
       <>
         <div className="display text-7xl tabular-nums text-neon drop-shadow-[0_0_18px_rgba(0,0,0,0.9)]">{Math.ceil(left / 1000)}</div>
         <div className={`${box} px-4 py-2 text-sm text-cal`}>{t("round.grid", { n: r.entrants.length })}</div>
-        {soloRival(r) && <div className={`${box} max-w-72 px-3 py-1.5 text-center text-xs text-cal/80`}>{t("rival.grid")}</div>}
+        {raced && soloRival(r) && (
+          <div className={`${box} max-w-72 px-3 py-1.5 text-center text-xs text-cal/80`}>
+            {raced.who === "house" ? t("rival.grid") : t("rival.weekly.grid", { name: raced.who.name, time: formatRaceTime(raced.who.ms) })}
+          </div>
+        )}
       </>
     );
   }
@@ -53,7 +68,7 @@ function RoundPanel({ r, onSignup }: { r: RoundState; onSignup: () => void }) {
         <div className={`${box} display px-4 py-1.5 text-lg tabular-nums text-cal`}>
           {t("round.place", { place: run.place, of: run.of })} · {t("round.lap", { lap: run.lap, laps: r.laps })}
         </div>
-        {soloRival(r) && <RivalLine />}
+        {raced && soloRival(r) && <RivalLine who={raced.who} />}
       </>
     );
   }
@@ -75,11 +90,9 @@ function RoundPanel({ r, onSignup }: { r: RoundState; onSignup: () => void }) {
           </li>
         ))}
       </ol>
-      {mine?.ms !== undefined && r.entrants.length === 1 && rivalLap(r.race) && (
-        <p className="mt-2 max-w-64 text-center text-xs text-cal/80">
-          {t(mine.ms < rivalLap(r.race)!.ms ? "rival.beat" : "rival.lost", { time: formatRaceTime(rivalLap(r.race)!.ms), gap: gapText(mine.ms - rivalLap(r.race)!.ms).replace(/^[+−]/, "") })}
-        </p>
-      )}
+      {mine?.ms !== undefined && r.entrants.length === 1 && raced && <p className="mt-2 max-w-64 text-center text-xs text-cal/80">{rivalResult(mine.ms, raced)}</p>}
+      {/* Mi carrera ha quedado como el fantasma de la semana: quien corra solo, correrá contra ella. */}
+      {activity.ghostSaved?.race === r.race && activity.ghostSaved.round === r.round && <p className="mt-2 max-w-64 text-center text-xs text-neon">{t("rival.weekly.you")}</p>}
       {/* Quien corre sin cuenta acaba de llegar: es el momento de decirle cómo entra en el marcador. */}
       {mine?.ms !== undefined && !accountToken() && (
         <div className="mt-2 flex max-w-64 flex-col items-center gap-1.5 text-center">

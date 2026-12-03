@@ -8,7 +8,8 @@ import { useSyncExternalStore } from "react";
 import { msg, type ClientMessage, type MessageOf, type ServerMessage } from "@xenxo/protocol";
 import { checkBadgesSoon } from "./badges";
 import { firstSteps } from "./first-steps";
-import { rivalGap, rivalLap } from "./house-rival";
+import { racedRival, rivalGap, setWeekly, wantWeekly } from "./house-rival";
+import { askWeekly, ghostRecord } from "./ghost-record";
 import { gridHold, myRun, nextRound, roundFresh, type RoundPayload, type RoundState } from "./round";
 import { net } from "./session";
 
@@ -44,6 +45,8 @@ class ActivityStore {
   tiles = new Map<string, TilesState>();
   /** La ronda en la que corro; si no corro en ninguna, la última de la que ha llegado aviso. */
   round: RoundState | null = null;
+  /** Mi carrera acaba de quedar como el fantasma de la semana de esa carrera (para decirlo al acabar). */
+  ghostSaved: { race: string; round: number } | null = null;
   toast: ActivityToast | null = null;
   /** Corriendo solo: lo que le saco (−) o me saca (+) el rival de la casa en la última puerta (ms). */
   rival: { gap: number; gates: number } | null = null;
@@ -83,7 +86,7 @@ class ActivityStore {
     this.round = nextRound(this.round, p, me, now);
     // El rival de la casa: en cada puerta mía, cuánto le saco (con la hora del servidor de la salida).
     // (También en el aviso del final, que puede traer mi última puerta: la meta.)
-    const lap = this.round.mine && this.round.round === p.round && p.entrants.length === 1 ? rivalLap(p.race) : undefined;
+    const lap = this.round.mine && this.round.round === p.round && p.entrants.length === 1 ? racedRival(this.round)?.lap : undefined;
     const mine = p.entrants.find((e) => e.session_id === me);
     if (!lap || !mine || p.state === "countdown") this.rival = null;
     else if (mine.gates > (this.rival?.gates ?? 0)) {
@@ -95,6 +98,11 @@ class ActivityStore {
     else if (this.round.round === p.round && this.race?.race === p.race) this.race = null;
     // He llegado a la meta (con cuenta o sin ella): eso es terminar una carrera.
     if (mine?.ms !== undefined) firstSteps.mark("race");
+    // Para el fantasma de la semana: cuándo pasé por cada puerta, según el servidor.
+    ghostRecord.gates(p, mine);
+    // Solo en la parrilla: el fantasma del n.º 1 de la semana de esta carrera, si lo hay.
+    const ask = wantWeekly(this.round, now);
+    if (ask) net.send(askWeekly(ask));
     this.bump();
   }
 
@@ -157,12 +165,22 @@ class ActivityStore {
         if (p.state === "finish") {
           firstSteps.mark("race");
           this.badges();
+          // La mejor de la semana: el servidor pide mi carrera grabada, para que corra como fantasma.
+          const put = p.ghost ? ghostRecord.want(p.race, p.ms) : null;
+          if (put) net.send(put);
         }
         this.bump();
         return;
       }
       case "SCORES":
         this.scores.set(m.payload.entity_id, m.payload.rows);
+        this.bump();
+        return;
+      case "GHOST":
+        // Si es la respuesta a la mía (GHOST_PUT), ahora el fantasma de la semana soy yo: se dice.
+        const round = m.payload.lap ? ghostRecord.sentFor(m.payload.race) : null;
+        if (round !== null) this.ghostSaved = { race: m.payload.race, round };
+        setWeekly(m.payload);
         this.bump();
         return;
       case "ERROR": {

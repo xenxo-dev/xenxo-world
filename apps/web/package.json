@@ -19,7 +19,7 @@
     "test:hands": "tsx test/hands.mts",
     "test:gestures": "tsx test/gestures.mts",
     "test:capture": "tsx test/capture.mts",
-    "test:race": "tsx test/race.mts && tsx test/vertigo.mts",
+    "test:race": "tsx test/race.mts && tsx test/vertigo.mts && tsx test/ghost.mts",
     "test:tag": "tsx test/tag.mts",
     "test:talk": "tsx test/talk.mts",
     "test:guide": "tsx test/guide.mts && esbuild test/arrive.mts --bundle --platform=node --format=esm --define:import.meta.env={} --log-level=warning --outfile=node_modules/.cache/xenxo/arrive.mjs && node node_modules/.cache/xenxo/arrive.mjs",

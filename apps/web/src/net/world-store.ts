@@ -9,6 +9,7 @@ import { activity, ACTIVITY_REF } from "./activity-store";
 import { people, PEOPLE_REF } from "./people-store";
 import { sandbox, SANDBOX_REF } from "./sandbox";
 import { tag, TAG_REF } from "./tag-store";
+import { GHOST_REF } from "./ghost-record";
 
 /** Ref de los mensajes de la gente de las ciudades (npc-store.ts): sus errores no van al chat. */
 export const NPC_REF = "npc-";
@@ -297,6 +298,7 @@ class WorldStore {
       case "COLLECTED":
       case "RACE":
       case "SCORES":
+      case "GHOST":
       case "TILES":
         activity.apply(m);
         break;
@@ -311,7 +313,7 @@ class WorldStore {
           activity.apply(m);
           break;
         }
-        if (m.payload.ref?.startsWith(PEOPLE_REF) || m.payload.ref?.startsWith(NPC_REF) || m.payload.ref?.startsWith(TAG_REF)) break;
+        if (m.payload.ref?.startsWith(PEOPLE_REF) || m.payload.ref?.startsWith(NPC_REF) || m.payload.ref?.startsWith(TAG_REF) || m.payload.ref?.startsWith(GHOST_REF)) break;
         // Cerrado por moderación mientras se estaba dentro (interruptores de emergencia): se apunta
         // para que el chat o la zona de pruebas lo enseñen sin esperar a volver a entrar.
         if ((m.payload.detail as { reason?: string } | undefined)?.reason === "closed") {

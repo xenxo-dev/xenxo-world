@@ -33,6 +33,8 @@ export interface Entrant {
   slot?: number;
   gates: number;
   at?: number;
+  /** Cuándo pasó por cada puerta (ms desde la salida): para comprobar su carrera grabada (el fantasma). */
+  times?: number[];
   ms?: number;
   out?: boolean;
 }
@@ -117,6 +119,7 @@ export function passGate(r: Round, session_id: string, gate: number | "finish", 
   }
   e.gates++;
   e.at = at;
+  (e.times ??= []).push(at);
   if (e.gates < total) return "pass";
   e.ms = at;
   if (r.firstMs === undefined) r.firstMs = at;
