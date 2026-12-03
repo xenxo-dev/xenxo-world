@@ -471,7 +471,9 @@ function FpsGuard({ fixed }: { fixed: boolean }) {
       }
     }
     if (!watch.frame(now, busy)) return;
-    if (scalable && graphics.scalePref === "auto") {
+    // Con el aspecto píxel la escena ya va a una fracción del canvas, y bajar el canvas no la abarata
+    // (sus píxeles miden lo mismo en pantalla): si no llega, solo queda bajar de nivel.
+    if (scalable && graphics.scalePref === "auto" && graphics.upscale !== "pixel") {
       const dpr = state.viewport.dpr;
       if (graphics.upscale && upscalerReady()) {
         // La de la escena, que FSR 1 lleva al canvas entero: un escalón más que sin él.
@@ -573,7 +575,7 @@ function DirectRender({ enabled, fixed }: { enabled: boolean; fixed: boolean }) 
   useFrame(({ gl, scene, camera }) => {
     if (!enabled) return;
     const mode = gl.xr.isPresenting ? null : graphics.upscale;
-    if (!mode || !up.begin(gl, fixed ? 1 : graphics.renderScale)) {
+    if (!mode || !up.begin(gl, fixed ? 1 : graphics.sceneScale(gl.getPixelRatio()))) {
       gl.render(scene, camera);
       return;
     }

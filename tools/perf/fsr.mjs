@@ -89,6 +89,31 @@ for (const [engine, launch] of engines) {
       for (let i = 3; i < noise.out.length; i += 4) opaque &&= noise.out[i] === 255;
       check(down === 0 && opaque && noise.err === 0, `${mode}: una rampa sigue subiendo y el ruido sale opaco y sin errores`);
     }
+    // El aspecto píxel: cada píxel de la escena, un cuadrado de 4 × 4 sin suavizar, con 16 niveles por
+    // canal y su tramado (un color plano sale tramado entre dos niveles, con la misma media).
+    {
+      const PW = 160, PH = 96, levels = Array.from({ length: 16 }, (_, i) => Math.round((i / 15) * 255));
+      const noise = await run("noise", PW, PH, 0.25, "pixel");
+      let square = noise.began && noise.ended && noise.err === 0;
+      for (let by = 0; by < PH / 4 && square; by++)
+        for (let bx = 0; bx < PW / 4 && square; bx++) {
+          const first = px(noise, PW, bx * 4, by * 4).join();
+          for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) square &&= px(noise, PW, bx * 4 + x, by * 4 + y).join() === first;
+        }
+      let few = true, opaque = true;
+      for (let i = 0; i < noise.out.length; i += 4) {
+        for (let c = 0; c < 3; c++) few &&= levels.some((l) => Math.abs(l - noise.out[i + c]) <= 1);
+        opaque &&= noise.out[i + 3] === 255;
+      }
+      check(square && few && opaque, "píxel: cuadrados de 4 × 4 sin suavizar, opacos y con 16 niveles por canal");
+      const flat = await run("flat", PW, PH, 0.25, "pixel");
+      const mean = [0, 1, 2].map((c) => {
+        let n = 0;
+        for (let i = c; i < flat.out.length; i += 4) n += flat.out[i];
+        return n / (flat.out.length / 4);
+      });
+      check(Math.abs(mean[0] - 77) <= 3 && Math.abs(mean[1] - 153) <= 3 && Math.abs(mean[2] - 230) <= 3, `píxel: un color plano, tramado, con su misma media (${mean.map((m) => m.toFixed(0)).join(", ")} para 77, 153, 230)`);
+    }
     const tiny = await run("flat", 3, 5, 0.34, "fsr");
     const same = await run("flat", 100, 100, 1, "fsr");
     check(tiny.began && tiny.err === 0 && tiny.out[0] === 77 && !same.began, `un canvas de 3 × 5 al 34 % (esquina de ${tiny.size.join(" × ")}) y, a escala 1, nada`);

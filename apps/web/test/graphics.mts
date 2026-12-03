@@ -232,14 +232,26 @@ if (!DEVICE) {
     graphics.upscaleBroken = true;
     check(graphics.upscale === null && graphics.renderScale === 1, "si el reescalado falla en el equipo, la escena va entera (y lo que baja es el canvas)");
     graphics.upscaleBroken = false;
+    // El aspecto píxel: el mismo camino que el reescalado, con su pasada, y píxeles del mismo tamaño en pantalla.
+    graphics.setLook("pixel");
+    check(graphics.upscale === "pixel" && graphics.sceneScale(1) === 1 / 3 && graphics.sceneScale(2) === 1 / 6 && graphics.sceneScale(2.625) === 1 / 8, "aspecto píxel: la escena a píxeles enteros de unos 3 px de CSS, con la resolución que tenga el canvas");
+    check(graphics.renderScale === 0.5, "sin olvidar la resolución elegida, para cuando se quite");
+    graphics.upscaleBroken = true;
+    check(graphics.upscale === null && graphics.sceneScale(1) === 1, "sin copia del lienzo no hay píxeles: la escena entera");
+    graphics.upscaleBroken = false;
+    graphics.setLook("normal");
+    check(graphics.upscale === "fsr" && graphics.sceneScale(1) === 0.5, "y con el normal vuelve lo de antes");
+    graphics.setLook("pixel");
     graphics.setXR(true);
     const xr = graphics.features;
     check(xr.antialias && !xr.post && !xr.bloom && xr.shadows === 0 && xr.rain === 0, "en VR: MSAA, sin post-proceso, sin sombras y sin gotas");
     check(xr.upscale === null && graphics.upscale === null && graphics.renderScale === 1, "en VR no se reescala (lo hace el visor), aunque en Ajustes ponga 50 %");
+    check(graphics.sceneScale(1) === 1, "ni se ve en píxeles");
     check(graphics.features === xr, "y el mismo objeto cada vez");
     check(TIERS.indexOf(graphics.tier) <= TIERS.indexOf("medium"), "en VR, como mucho el nivel medio");
     graphics.setXR(false);
-    check(graphics.features === first && graphics.renderScale === 0.5, "al salir de la VR vuelve lo de antes");
+    check(graphics.features === first && graphics.renderScale === 0.5 && graphics.upscale === "pixel", "al salir de la VR vuelve lo de antes");
+    graphics.setLook("normal");
     graphics.setScalePref("auto");
     // Bajar de nivel no cambia el tamaño del canvas: se vaciaría con la escena a la vista.
     check(graphics.canvasDpr(first) === first.dpr, "el canvas, con la resolución del nivel");

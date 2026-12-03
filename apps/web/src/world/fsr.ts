@@ -44,8 +44,11 @@
  */
 import * as THREE from "three";
 
-/** Cómo se reescala: FSR 1 entero (EASU y RCAS, dos pasadas) o solo EASU (una: las gráficas más justas). */
-export type UpscaleMode = "fsr" | "easu";
+/**
+ * Cómo se reescala: FSR 1 entero (EASU y RCAS, dos pasadas), solo EASU (una: las gráficas más justas)
+ * o el aspecto píxel (`pixel`: cada píxel de la escena, un cuadrado sin suavizar y con pocos colores).
+ */
+export type UpscaleMode = "fsr" | "easu" | "pixel";
 
 /** Lo que afina RCAS, en pasos (0 = lo más; cada paso, la mitad): lo que trae la muestra de AMD. */
 export const RCAS_STOPS = 0.25;
@@ -292,6 +295,25 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
   });
 }
 
+/**
+ * El aspecto píxel (no es de AMD): cada píxel de la imagen pequeña, tal cual (sin suavizar), con 16
+ * niveles por canal y un tramado ordenado (Bayer 4 × 4, en píxeles de la escena) para que los
+ * degradados del cielo o de la bruma no se rompan en franjas. Los colores ya vienen como se ven (es
+ * el propio lienzo): se reducen ahí, donde los niveles se reparten como los ve el ojo.
+ */
+const PIXEL = /* glsl */ `${COMMON}
+uniform vec4 uPix;
+const float LEVELS = 15.0;
+const int BAYER[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+void main() {
+  ivec2 size = ivec2(uPix.xy);
+  ivec2 p = clamp(ivec2(gl_FragCoord.xy * uPix.xy / uPix.zw), ivec2(0), size - 1);
+  vec3 c = texelFetch(tInput, p, 0).rgb;
+  float d = (float(BAYER[(p.y & 3) * 4 + (p.x & 3)]) + 0.5) / 16.0 - 0.5;
+  fragColor = vec4(clamp(floor(c * LEVELS + 0.5 + d) / LEVELS, 0.0, 1.0), 1.0);
+}
+`;
+
 /* ------------------------------------------------------------------ */
 /* Reescalar                                                            */
 /* ------------------------------------------------------------------ */
@@ -311,8 +333,10 @@ export class Upscaler {
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly easu = pass(EASU, { tInput: { value: null }, uCon0: { value: new THREE.Vector4() } });
   private readonly rcas = pass(RCAS, { tInput: { value: null }, uSharp: { value: rcasCon(RCAS_STOPS) } });
+  private readonly pixel = pass(PIXEL, { tInput: { value: null }, uPix: { value: new THREE.Vector4() } });
   private readonly easuQuad = new THREE.Mesh(this.geometry, this.easu);
   private readonly rcasQuad = new THREE.Mesh(this.geometry, this.rcas);
+  private readonly pixelQuad = new THREE.Mesh(this.geometry, this.pixel);
   private frame: THREE.FramebufferTexture | null = null;
   private mid: THREE.WebGLRenderTarget | null = null;
   private readonly css = new THREE.Vector2();
@@ -323,17 +347,19 @@ export class Upscaler {
   constructor() {
     this.easuQuad.frustumCulled = false;
     this.rcasQuad.frustumCulled = false;
+    this.pixelQuad.frustumCulled = false;
   }
 
   /**
-   * Compila los dos programas ya (con KHR_parallel_shader_compile, en segundo plano): cuando la
-   * resolución baje, nadie espera a compilarlos (world/warm.ts). Son RawShaderMaterial: el mismo
-   * programa pinte donde pinte.
+   * Compila los tres programas ya (con KHR_parallel_shader_compile, en segundo plano): cuando la
+   * resolución baje o se elija el aspecto píxel, nadie espera a compilarlos (world/warm.ts). Son
+   * RawShaderMaterial: el mismo programa pinte donde pinte.
    */
   compile(gl: THREE.WebGLRenderer) {
     try {
       gl.compile(this.easuQuad, this.camera);
       gl.compile(this.rcasQuad, this.camera);
+      gl.compile(this.pixelQuad, this.camera);
     } catch {
       /* se compilarán al usarlos */
     }
@@ -364,8 +390,9 @@ export class Upscaler {
 
   /**
    * La esquina, al canvas entero: la copia y la reescala (`fsr`: EASU a un búfer y RCAS al canvas;
-   * `easu`: EASU directamente al canvas). false si la copia ha fallado (y desde ahora `broken`): quien
-   * dibuja tiene que volver a pintar la escena sin reescalar.
+   * `easu`: EASU directamente al canvas; `pixel`: el aspecto píxel, directamente al canvas). false si
+   * la copia ha fallado (y desde ahora `broken`): quien dibuja tiene que volver a pintar la escena sin
+   * reescalar.
    */
   end(gl: THREE.WebGLRenderer, mode: UpscaleMode): boolean {
     if (!this.active) return true;
@@ -394,6 +421,12 @@ export class Upscaler {
       }
     }
     this.restore(gl);
+    if (mode === "pixel") {
+      (this.pixel.uniforms.uPix!.value as THREE.Vector4).set(w, h, W, H);
+      this.pixel.uniforms.tInput!.value = frame;
+      gl.render(this.pixelQuad, this.camera);
+      return true;
+    }
     easuCon(w, h, W, H, this.easu.uniforms.uCon0!.value as THREE.Vector4);
     this.easu.uniforms.tInput!.value = frame;
     if (mode === "fsr") {
@@ -423,6 +456,7 @@ export class Upscaler {
     this.mid = null;
     this.easu.dispose();
     this.rcas.dispose();
+    this.pixel.dispose();
     this.geometry.dispose();
   }
 

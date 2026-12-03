@@ -70,7 +70,7 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
     const c = composer.current;
     if (!enabled || !c) return;
     const mode = gl.xr.isPresenting ? null : graphics.upscale;
-    const on = !!mode && up.begin(gl, fixed ? 1 : graphics.renderScale);
+    const on = !!mode && up.begin(gl, fixed ? 1 : graphics.sceneScale(gl.getPixelRatio()));
     if (on) fit(c, up.size.x, up.size.y, sized.current);
     else fit(c, gl.getDrawingBufferSize(full).x, full.y, sized.current);
     const autoClear = gl.autoClear;

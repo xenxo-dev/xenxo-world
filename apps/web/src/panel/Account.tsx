@@ -433,6 +433,7 @@ function Wardrobe() {
 
 /** Lo que hace la resolución elegida (y, en automático, a cuánto la ha bajado el monitor). */
 function resolutionNote(g: ReturnType<typeof useGraphics>): string {
+  if (g.upscale === "pixel") return t("gfx.res.pixel");
   if (g.scalePref === "100") return t("gfx.res.full");
   if (!g.upscale) return t("gfx.res.plain");
   if (g.scalePref !== "auto") return t("gfx.res.fixed", { n: Number(g.scalePref) });
@@ -467,6 +468,16 @@ function GraphicsSettings() {
         options={SCALE_PREFS.map((p) => ({ id: p, label: p === "auto" ? t("gfx.auto") : t("gfx.res.pct", { n: Number(p) }) }))}
       />
       <p className="mt-2 text-xs text-cal/45">{resolutionNote(g)}</p>
+      <p className="mb-1 mt-6 text-sm text-cal/70">{t("gfx.look")}</p>
+      <Segmented
+        value={g.look}
+        onChange={(v) => g.setLook(v)}
+        options={[
+          { id: "normal", label: t("gfx.look.normal") },
+          { id: "pixel", label: t("gfx.look.pixel") },
+        ]}
+      />
+      <p className="mt-2 text-xs text-cal/45">{t(g.look === "normal" ? "gfx.look.normalNote" : g.upscaleBroken ? "gfx.look.unavailable" : "gfx.look.pixelNote")}</p>
       <p className="mb-1 mt-6 text-sm text-cal/70">{t("gfx.ambience")}</p>
       <Segmented
         value={g.ambiencePref}

@@ -21,6 +21,15 @@ export const TIERS: Tier[] = ["low", "medium", "high", "ultra"];
 export const SCALE_PREFS: ScalePref[] = ["auto", "100", "75", "50"];
 const SCALE_OF: Record<Exclude<ScalePref, "auto">, number> = { "100": 1, "75": 0.75, "50": 0.5 };
 
+/** El aspecto del mundo (Ajustes → Gráficos): el de siempre o en píxeles grandes y pocos colores. */
+export type Look = "normal" | "pixel";
+/** El aspecto píxel: cada píxel de la escena ocupa unos tantos px de CSS de lado. */
+export const PIXEL_CSS = 3;
+/** Cuántos píxeles del canvas mide de lado cada píxel de la escena: entero, para que todos sean iguales. */
+export function pixelFactor(dpr: number): number {
+  return Math.max(2, Math.round(PIXEL_CSS * (dpr > 0 ? dpr : 1)));
+}
+
 /**
  * Lo que mide (px por cara) cada mapa de entorno: el estudio, el cielo de día y la foto de la sonda.
  * Three.js lo mete en cada shader con brillo: si uno midiera distinto, al pasar de uno a otro se
@@ -259,6 +268,7 @@ class GraphicsStore {
   pref: QualityPref = migratePref(loadPref<string>("quality", "auto"));
   ambiencePref: AmbiencePref = loadPref<AmbiencePref>("ambience", "auto");
   scalePref: ScalePref = SCALE_PREFS.find((p) => p === loadPref<string>("resolution", "auto")) ?? "auto";
+  look: Look = loadPref<string>("look", "normal") === "pixel" ? "pixel" : "normal";
   /**
    * Con la resolución automática y reescalado: a qué fracción de cada lado del canvas ha bajado el
    * monitor la escena (1 = entera). Como `dprCap`, cambiarla no avisa a nadie: quien dibuja la lee en
@@ -356,9 +366,13 @@ class GraphicsStore {
     return this.dprCap ?? f.dpr;
   }
 
-  /** Cómo se reescala aquí (null: no se puede; en las gafas, nunca). */
+  /**
+   * Cómo se reescala aquí (null: no se puede; en las gafas, nunca). Con el aspecto píxel, `pixel` en
+   * cualquier nivel: es el mismo camino (la escena en una esquina del canvas) con otra pasada al final.
+   */
   get upscale(): UpscaleMode | null {
-    return this.upscaleBroken || this.inXR ? null : this.features.upscale;
+    const base = this.upscaleBroken || this.inXR ? null : this.features.upscale;
+    return base && this.look === "pixel" ? "pixel" : base;
   }
 
   /**
@@ -368,6 +382,20 @@ class GraphicsStore {
   get renderScale(): number {
     if (!this.upscale) return 1;
     return this.scalePref === "auto" ? this.autoScale : SCALE_OF[this.scalePref];
+  }
+
+  /**
+   * A qué fracción del canvas se dibuja la escena en esta imagen (`dpr`: la resolución del canvas).
+   * Con el aspecto píxel, a píxeles de `PIXEL_CSS` px de CSS, resolución aparte; si no, `renderScale`.
+   */
+  sceneScale(dpr: number): number {
+    return this.upscale === "pixel" ? 1 / pixelFactor(dpr) : this.renderScale;
+  }
+
+  setLook(l: Look) {
+    this.look = l;
+    savePref("look", l);
+    this.bump();
   }
 
   setScalePref(p: ScalePref) {
