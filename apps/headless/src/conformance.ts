@@ -224,6 +224,127 @@ await scenario("coche: solo en Arcade (WELCOME.cars), donde los demás ven el co
   }
 });
 
+await scenario("coche con su color: el elegido viaja con el coche en la pose (car_paint); los de serie, para todos; uno de insignia sin la insignia (ni la sesión con `cp`) no pasa, y sin coche no viaja", async () => {
+  const chunkId = "c_1_0";
+  const a = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-color-a" });
+  const b = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-color-b" });
+  b.pose([40, 1.6, 128]);
+  await sleep(300);
+  const send = (paint: string | undefined, car = true) =>
+    a.sendRaw(
+      msg("POSE", {
+        t: Date.now(),
+        head: { p: [42, 1.2, 126], r: [0, 0, 0, 1] },
+        ...(car ? { car: { p: [42, 0, 126], r: [0, 0, 0, 1] }, vehicle: "car" as const } : {}),
+        ...(paint ? { car_paint: paint as "azul" } : {}),
+      }),
+    );
+  const mine = (m: { payload: { poses: { session_id: string; car?: unknown; car_paint?: string }[] } }) => m.payload.poses.find((p) => p.session_id === a.welcome.session_id);
+  const series = b.next("POSES", (m) => mine(m)?.car_paint === "azul", 3000);
+  for (let i = 0; i < 3; i++) {
+    send("azul");
+    await sleep(220);
+  }
+  await series;
+  // De insignia (el Gran Premio) sin tenerla: el coche llega, sin ese color (los demás le ponen el de serie de su número).
+  const locked = b.next("POSES", (m) => !!mine(m)?.car && mine(m)?.car_paint === undefined, 3000);
+  for (let i = 0; i < 3; i++) {
+    send("neon");
+    await sleep(220);
+  }
+  await locked;
+  // Sin coche, el color no viaja.
+  const walking = b.next("POSES", (m) => !!mine(m) && !mine(m)?.car && mine(m)?.car_paint === undefined, 3000);
+  for (let i = 0; i < 3; i++) {
+    send("azul", false);
+    await sleep(220);
+  }
+  await walking;
+  // Un color que no existe no pasa el esquema.
+  const bad = a.next("ERROR", (m) => m.payload.code === "bad_message", 3000);
+  a.sendRaw(JSON.stringify({ ...msg("POSE", { t: Date.now(), head: { p: [42, 1.6, 126], r: [0, 0, 0, 1] } }), payload: { t: Date.now(), head: { p: [42, 1.6, 126], r: [0, 0, 0, 1] }, car: { p: [42, 0, 126], r: [0, 0, 0, 1] }, car_paint: "oro-macizo" } }));
+  await bad;
+  a.close();
+  b.close();
+});
+
+await scenario("coche con el color de una insignia ganada aquí: quien termina el Gran Premio con su cuenta y la conexión abierta (su sesión aún no lleva `cp`) puede llevar ya `neon` sin reconectar, y el Worker le da la sesión nueva con él; uno de insignia que no ha ganado sigue sin pasar", async () => {
+  const api = new Api(baseUrl);
+  await api.register(`conf ${randomUUID().slice(0, 6)}`);
+  const u = await XenxoClient.connect({ baseUrl, chunkId: "c_1_0", token: api.token });
+  const w = await XenxoClient.connect({ baseUrl, chunkId: "c_1_0", displayName: "conf-color-mira" });
+  type CP = { race: string; role: string; order?: number; grid?: number[][] };
+  const gates = u.snapshot.entities
+    .filter((e) => e.owner === "system" && (e.components["checkpoint@1"] as CP | undefined)?.race === "gp")
+    .map((e) => ({ id: e.entity_id, cp: e.components["checkpoint@1"] as CP, p: (e.components["transform@1"] as { p: number[] }).p }));
+  const start = gates.find((g) => g.cp.role === "start")!;
+  const fin = gates.find((g) => g.cp.role === "finish")!;
+  const cps = gates.filter((g) => g.cp.role === "cp").sort((a, b) => a.cp.order! - b.cp.order!);
+  let at = start.cp.grid![0]!.slice();
+  const pose = (p: number[], paint?: string) =>
+    u.sendRaw(msg("POSE", { t: Date.now(), head: { p: [p[0]!, p[1]! + 1.2, p[2]!], r: [0, 0, 0, 1] }, car: { p: [p[0]!, p[1]!, p[2]!], r: [0, 0, 0, 1] }, vehicle: "car", ...(paint ? { car_paint: paint as "azul" } : {}) }));
+  // Como el coche (36 m/s), en línea recta de puerta en puerta.
+  const drive = async (to: number[]) => {
+    const from = at.slice();
+    const n = Math.max(1, Math.ceil(Math.hypot(to[0]! - from[0]!, to[2]! - from[2]!) / (36 * 0.2)));
+    for (let i = 1; i <= n; i++) {
+      at = from.map((x, k) => x + ((to[k]! - x) * i) / n);
+      pose(at);
+      await sleep(200);
+    }
+  };
+  const pass = (id: string) => u.sendRaw(msg("CHECKPOINT", { entity_id: id }, { id: randomUUID() }));
+  const mine = (m: { payload: { poses: { session_id: string; car?: unknown; car_paint?: string }[] } }) => m.payload.poses.find((p) => p.session_id === u.welcome.session_id);
+  // Antes de ganarla, no pasa.
+  const before = w.next("POSES", (m) => !!mine(m)?.car && mine(m)?.car_paint === undefined, 4000);
+  for (let i = 0; i < 3; i++) {
+    pose(at, "neon");
+    await sleep(220);
+  }
+  await before;
+  const opened = u.next("ROUND", (m) => m.payload.race === "gp" && m.payload.state === "countdown", 8000);
+  pass(start.id);
+  const r = (await opened).payload;
+  const off = r.now - Date.now();
+  while (Date.now() + off < r.go_at + 300) {
+    pose(at);
+    await sleep(250);
+  }
+  let done: { state: string; ms?: number } | null = null;
+  for (let lap = 1; lap <= 2; lap++) {
+    for (const g of [...cps, fin]) {
+      await drive(g.p);
+      await sleep(120);
+      const last = lap === 2 && g === fin;
+      const finished = last ? u.next("RACE", (m) => m.payload.race === "gp" && m.payload.state === "finish", 8000) : null;
+      pass(g.id);
+      if (finished) done = (await finished).payload;
+    }
+  }
+  assert(done?.ms !== undefined, "termina el Gran Premio con su cuenta");
+  // Sin reconectar: el distrito mira lo que guarda y le deja llevar su color.
+  const neon = w.next("POSES", (m) => mine(m)?.car_paint === "neon", 4000);
+  for (let i = 0; i < 3; i++) {
+    pose(at, "neon");
+    await sleep(220);
+  }
+  await neon;
+  const lima = w.next("POSES", (m) => !!mine(m)?.car && mine(m)?.car_paint === undefined, 4000);
+  for (let i = 0; i < 3; i++) {
+    pose(at, "lima");
+    await sleep(220);
+  }
+  await lima;
+  // Y el Worker le da la insignia con una sesión nueva que ya lleva el color (`cp`).
+  const chk = await api.call<{ new: { id: string }[]; token?: string; principal?: { cp?: string[] } }>("POST", "/me/badges/check");
+  assert(chk.ok && chk.data.new.some((b) => b.id === "arcade_gp") && !!chk.data.token, `la insignia, con sesión nueva (${JSON.stringify(chk.ok && chk.data.new)})`);
+  const cp = chk.data.principal?.cp ?? [];
+  assert(cp.includes("neon") && !cp.includes("lima"), `la sesión nueva lleva sus colores (${JSON.stringify(cp)})`);
+  u.close();
+  w.close();
+  await api.call("DELETE", "/me");
+}, 120_000);
+
 await scenario("coche abollado: el daño viaja con el coche en la pose (car_damage) y los demás lo reciben tal cual; sin coche no viaja, arreglado deja de ir y uno mal hecho no pasa", async () => {
   const chunkId = "c_1_0";
   const a = await XenxoClient.connect({ baseUrl, chunkId, displayName: "conf-abollado-a" });

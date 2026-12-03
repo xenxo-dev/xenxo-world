@@ -11,6 +11,7 @@
  *   - Posiciones de entidades RELATIVAS a su chunk (evita jitter de float32).
  */
 import { z } from "zod";
+import { CAR_PAINT_IDS } from "./cars";
 import { GHOST_DELTA_MAX, GHOST_HZ, GHOST_MAX_FRAMES, GHOST_MAX_MS, GHOST_STRIDE } from "./ghost";
 import { WEAPON_IDS } from "./weapons";
 
@@ -571,6 +572,8 @@ export const PoseMsg = envelope(
     vehicle: Vehicle.optional(),
     car: Pose.optional(),
     car_damage: CarDamage.optional(),
+    /** El color de su coche (cars.ts; solo con `car`). Uno de las insignias que no tenga no pasa. */
+    car_paint: z.enum(CAR_PAINT_IDS).optional(),
     weapon: WeaponIdSchema.optional(),
   }),
 );
@@ -818,6 +821,8 @@ export const AvatarPose = z.object({
   car: Pose.optional(),
   /** El daño de su coche (solo con `car`). */
   car_damage: CarDamage.optional(),
+  /** El color de su coche (solo con `car`; ya comprobado por el servidor). Sin él, el de serie de su número. */
+  car_paint: z.enum(CAR_PAINT_IDS).optional(),
   /** Tiene el modo pelea activado (lo pone el servidor; quien no lo entienda lo ignora). */
   fight: z.boolean().optional(),
   /** El arma que lleva en la mano (§9 octies ter; ya comprobada por el servidor). */
@@ -1331,6 +1336,7 @@ export const GameManifest = z
   })
   .strict();
 export type GameManifest = z.infer<typeof GameManifest>;
+export * from "./cars";
 export * from "./district-kit";
 export * from "./ghost";
 export * from "./weapons";

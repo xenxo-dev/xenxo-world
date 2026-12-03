@@ -1,5 +1,5 @@
 import { ASSET_BUDGETS } from "@xenxo/assets";
-import { checkDistrict, ChunkId, describeDistrictProblem, DistrictSubmission, isWeaponId, PARCEL_BUDGETS, PLACES, WEAPON_DEFAULT } from "@xenxo/protocol";
+import { checkDistrict, ChunkId, describeDistrictProblem, DistrictSubmission, isWeaponId, paintsFromBadges, PARCEL_BUDGETS, PLACES, WEAPON_DEFAULT } from "@xenxo/protocol";
 import { communityContent, communitySystem, isCommunityChunk, submissionFiles, type ModelInfo } from "./community";
 import { SEED_ASSETS } from "./seed-assets";
 import { assetMeta, assetKey, forgetAssets, handleGet, handleUpload, restoreAsset } from "./assets";
@@ -1133,6 +1133,9 @@ async function userToken(u: UserRow, env: Env, authAt = Date.now()) {
   if (w.length) p.w = w;
   // Con amigos y sin ocultarles dónde está: al entrar en un lugar se apunta cuál (friends.ts).
   if ((u.friends_n ?? 0) > 0 && !u.presence_hidden) p.fr = 1;
+  // Los colores del coche que le dan sus insignias (cars.ts del protocolo).
+  const cp = paintsFromBadges((u.badge_ids ?? "").split(",").filter(Boolean));
+  if (cp.length) p.cp = cp;
   return { token: await signToken(p, env.TOKEN_SECRET), principal: p, user: u };
 }
 
@@ -1654,7 +1657,9 @@ const worker = {
             const me = await dir.card(uid);
             if (me.ok) await purgeCard(req.url, me.data.player_no);
           }
-          return json({ badges: await dir.badgesOf(uid), new: fresh }, 200, h);
+          // Una insignia nueva que da un color de coche: sesión nueva con él (`cp`), sin reconectar.
+          const row = paintsFromBadges(fresh.map((b) => b.id)).length ? await dir.user(uid) : null;
+          return json({ badges: await dir.badgesOf(uid), new: fresh, ...(row ? await reissue(principal!, row, env) : {}) }, 200, h);
         }
         if (path === "/me/export" && req.method === "GET") {
           const r = await dir.exportData(uid);

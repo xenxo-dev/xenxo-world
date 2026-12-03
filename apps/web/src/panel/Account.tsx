@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { CAR_PAINTS, SERIES_PAINTS, paintSeedOf, plateText, type CarPaintId } from "@xenxo/protocol";
+import { myPaintId, setMyPaint, unlockedPaints, useCarPaint } from "../world/vehicle/paint-pref";
 import { ControlsSettings, ScreenSettings } from "./ControlsSettings";
 import { assetUrl } from "../config";
 import { errorText, LANGS, legalPath, setLang, t, useLang, type Key } from "../i18n";
@@ -75,6 +77,9 @@ export function AccountSection(props: CustomizeProps) {
 
       <Block title={t("avatar.title")}>
         <Wardrobe />
+      </Block>
+      <Block title={t("carPaint.title")}>
+        <CarPaints />
       </Block>
 
       {moderator && (
@@ -159,6 +164,51 @@ export function CustomizeSection() {
       <Block title={t("screen.title")}>
         <ScreenSettings />
       </Block>
+    </>
+  );
+}
+
+/**
+ * Tu coche (Arcade): el color con el que te ven los demás y la matrícula con tu número. Los de serie
+ * son de todos; los vivos se ganan con insignias (cars.ts del protocolo). Se guarda en este navegador
+ * y viaja con el coche (world/vehicle/paint-pref.ts); el servidor solo deja pasar los que tienes.
+ */
+function CarPaints() {
+  const user = useAccount();
+  useCarPaint();
+  const [hint, setHint] = useState<CarPaintId | null>(null);
+  const unlocked = unlockedPaints();
+  const mine = myPaintId();
+  // El de serie: con cuenta, el de su número (el que ven los demás); sin ella cambia con cada visita,
+  // así que se enseñan todos.
+  const auto = user?.player_no != null ? paintSeedOf(`n${user.player_no}`).color : `conic-gradient(${SERIES_PAINTS.map((p) => p.color).join(",")})`;
+  const autoLabel = t(user?.player_no != null ? "carPaint.auto" : "carPaint.autoGuest");
+  const swatch = (on: boolean) => `h-8 w-8 shrink-0 rounded-full border-2 ${on ? "border-neon" : "border-cal/20 hover:border-cal/50"}`;
+  return (
+    <>
+      <p className="mb-3 text-sm text-cal/70">{t("carPaint.note", { plate: plateText(user?.player_no) })}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={() => setMyPaint(null)} aria-pressed={!mine} aria-label={autoLabel} title={autoLabel} className={swatch(!mine)} style={{ background: auto }} />
+        {CAR_PAINTS.map((p) => {
+          const locked = "badge" in p && !unlocked.includes(p.id);
+          const name = t(`carPaint.${p.id}` as Key);
+          return (
+            <button
+              key={p.id}
+              onClick={() => (locked ? setHint(p.id) : (setMyPaint(p.id), setHint(null)))}
+              aria-pressed={mine === p.id}
+              aria-label={locked ? t("carPaint.lockedLabel", { name }) : name}
+              title={locked ? t("carPaint.lockedLabel", { name }) : name}
+              className={`${swatch(mine === p.id)} ${locked ? "opacity-30" : ""}`}
+              style={{ background: p.color }}
+            />
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs text-cal/45">
+        {hint ? t("carPaint.how", { name: t(`carPaint.${hint}` as Key), how: t(`carPaint.${hint}.how` as Key) }) : mine ? t(`carPaint.${mine}` as Key) : autoLabel}
+      </p>
+      {!user && <p className="mt-1 text-xs text-cal/45">{t("carPaint.guest")}</p>}
     </>
   );
 }

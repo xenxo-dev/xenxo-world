@@ -26,6 +26,8 @@ export interface User {
   friends_n?: number;
   friends_in?: number;
   presence_hidden?: number;
+  /** Sus insignias (ids separados por comas): de ellas salen los colores del coche (world/vehicle/paint-pref.ts). */
+  badge_ids?: string | null;
 }
 
 export interface Project {

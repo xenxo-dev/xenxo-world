@@ -30,6 +30,7 @@ export interface PoseSample {
   car?: AvatarPose["head"];
   /** El daño de su coche (§7 «Vehículos»), si lo tiene. */
   car_damage?: AvatarPose["car_damage"];
+  car_paint?: AvatarPose["car_paint"];
   /** El arma que lleva en la mano (§9 octies ter), si la ha sacado. */
   weapon?: string;
 }
@@ -41,6 +42,8 @@ const STALLED_MS = 90;
 class WorldStore {
   entities = new Map<string, Entity>();
   peers = new Map<string, Peer>();
+  /** El color que ha elegido para su coche cada persona que lo tiene sacado (`car_paint`; sin él, el de serie). */
+  carPaints = new Map<string, NonNullable<AvatarPose["car_paint"]>>();
   /** Poses por sesión, ordenadas por tiempo del servidor. */
   poseBuffers = new Map<string, PoseSample[]>();
   sessionId: string | null = null;
@@ -276,6 +279,7 @@ class WorldStore {
         break;
       case "PEER_LEAVE":
         this.peers.delete(m.payload.session_id);
+        this.carPaints.delete(m.payload.session_id);
         this.poseBuffers.delete(m.payload.session_id);
         this.playouts.delete(m.payload.session_id);
         this.bump();
@@ -359,7 +363,13 @@ class WorldStore {
     let play = this.playouts.get(id);
     if (!play) this.playouts.set(id, (play = new PeerPlayout()));
     play.push(t, arrival, moved, counts);
-    buf.push({ t, head: p.head, emote: p.emote, vehicle: p.vehicle, car: p.car, car_damage: p.car_damage, weapon: p.weapon });
+    buf.push({ t, head: p.head, emote: p.emote, vehicle: p.vehicle, car: p.car, car_damage: p.car_damage, car_paint: p.car_paint, weapon: p.weapon });
+    // El color de su coche (cars.ts): cambia pocas veces; cuando cambia, se vuelve a dibujar su coche.
+    if (p.car && (p.car_paint ?? null) !== (this.carPaints.get(id) ?? null)) {
+      if (p.car_paint) this.carPaints.set(id, p.car_paint);
+      else this.carPaints.delete(id);
+      this.bump();
+    }
     if (buf.length > BUFFER) buf.shift();
   }
 }

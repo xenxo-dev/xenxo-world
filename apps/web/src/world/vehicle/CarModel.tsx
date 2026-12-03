@@ -140,6 +140,62 @@ function paintOf(m: THREE.Material, color: string): THREE.Material {
   return out;
 }
 
+/**
+ * La matrícula de cada coche: «XENXO» y el número de jugador de su dueño (cars.ts del protocolo), en
+ * una textura de 512 × 128 como la del modelo, con la fuente de los rótulos (Space Grotesk, ya
+ * cargada por la web). Una por texto: la comparten los coches que la llevan.
+ */
+const plates = new Map<string, THREE.CanvasTexture>();
+function plateTexture(text: string): THREE.CanvasTexture {
+  let tex = plates.get(text);
+  if (tex) return tex;
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 128;
+  tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  // Como las del glTF: sin dar la vuelta a la imagen.
+  tex.flipY = false;
+  tex.anisotropy = 4;
+  const draw = () => {
+    const c = canvas.getContext("2d");
+    if (!c) return;
+    // Como la de serie (tools/models/library/car-plate.mjs): fondo oscuro, marco discreto y letras claras.
+    c.fillStyle = "#0b0f18";
+    c.fillRect(0, 0, 512, 128);
+    c.strokeStyle = "#2c3654";
+    c.lineWidth = 3;
+    c.beginPath();
+    c.roundRect?.(7, 7, 498, 114, 14);
+    c.stroke();
+    c.fillStyle = "#eef2f8";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    let size = 76;
+    c.font = `700 ${size}px "Space Grotesk", sans-serif`;
+    while (c.measureText(text).width > 460 && size > 30) c.font = `700 ${(size -= 4)}px "Space Grotesk", sans-serif`;
+    c.fillText(text, 256, 68);
+    tex!.needsUpdate = true;
+  };
+  draw();
+  // Si la fuente aún no estaba, se vuelve a pintar cuando llega.
+  void document.fonts?.load('700 76px "Space Grotesk"').then(draw, () => {});
+  plates.set(text, tex);
+  return tex;
+}
+
+const plateMats = new Map<string, THREE.Material>();
+function plateOf(m: THREE.Material, text: string): THREE.Material {
+  const k = `${m.uuid}|${text}`;
+  let out = plateMats.get(k);
+  if (!out) {
+    out = m.clone();
+    (out as THREE.MeshStandardMaterial).map = plateTexture(text);
+    plateMats.set(k, out);
+  }
+  return out;
+}
+
 /** El fantasma (el rival de la casa, Ghost.tsx): medio transparente, sin tapar lo de detrás. */
 const ghosts = new Map<string, THREE.Material>();
 function ghostOf(m: THREE.Material): THREE.Material {
@@ -160,7 +216,7 @@ type Part = "body" | "doorL" | "doorR" | "wheel";
  * Una pieza del coche (una copia de su modelo) con sus materiales: la pintura, ligeros si toca y, si
  * el coche lleva daño (`look`), una copia de cada uno con el parche de dents.ts.
  */
-function useCarScene(name: string, light: boolean, pbr: boolean, part: Part, look: CarLook | null, paint?: string, ghost = false) {
+function useCarScene(name: string, light: boolean, pbr: boolean, part: Part, look: CarLook | null, paint?: string, ghost = false, plate?: string) {
   const entry = SEED_ASSETS[name];
   const lod = entry ? entry.lods[light ? entry.lods.length - 1 : 0] : undefined;
   const gltf = useGLTF(lod ? assetUrl(lod.hash) : "data:,", false, true);
@@ -173,8 +229,9 @@ function useCarScene(name: string, light: boolean, pbr: boolean, part: Part, loo
     c.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || Array.isArray(m.material)) return;
-      // La pintura principal, del color de cada coche (el resto, tal cual).
+      // La pintura principal, del color de cada coche, y la matrícula, con su número (el resto, tal cual).
       let mat = paint && /^Paint 1/.test(m.material.name) ? paintOf(m.material, paint) : m.material;
+      if (plate && /^license/i.test(m.material.name) && (m.material as THREE.MeshStandardMaterial).map) mat = plateOf(mat, plate);
       if (!pbr) mat = lightweight(mat);
       if (ghost) {
         mat = ghostOf(mat);
@@ -190,20 +247,20 @@ function useCarScene(name: string, light: boolean, pbr: boolean, part: Part, loo
       m.material = mat;
     });
     return { scene: c, doors, own };
-  }, [gltf, pbr, paint, ghost, look, part]);
+  }, [gltf, pbr, paint, ghost, look, part, plate]);
   // Los materiales de este coche se van con él (los programas y las texturas, compartidos, se quedan).
   useEffect(() => () => made.own.forEach((m) => m.dispose()), [made]);
   return made;
 }
 
-export const CarModel = memo(function CarModel({ handle, paint, ghost = false }: { handle: CarHandle; paint: string; ghost?: boolean }) {
+export const CarModel = memo(function CarModel({ handle, paint, ghost = false, plate }: { handle: CarHandle; paint: string; ghost?: boolean; plate?: string }) {
   const g = useGraphics();
   const f = g.features;
   const light = f.lod === "light";
   const M = CAR.models;
   // Lo que cambia con el daño de este coche (el fantasma no se abolla).
   const look = useMemo(() => (ghost ? null : createCarLook()), [ghost]);
-  const body = useCarScene(M.body, light, f.pbr, "body", look, paint, ghost);
+  const body = useCarScene(M.body, light, f.pbr, "body", look, paint, ghost, plate);
   const doorL = useCarScene(M.doorL, light, f.pbr, "doorL", look, paint, ghost);
   const doorR = useCarScene(M.doorR, light, f.pbr, "doorR", look, paint, ghost);
   const wheelL = useCarScene(M.wheelL, light, f.pbr, "wheel", null, undefined, ghost);

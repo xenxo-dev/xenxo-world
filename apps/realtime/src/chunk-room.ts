@@ -52,7 +52,11 @@ import {
   checkGhost,
   GHOST_MAX_MS,
   type GhostWire,
+  paintAllowed,
+  paintsFromBadges,
+  type CarPaintId,
 } from "@xenxo/protocol";
+import { earnedIn, type ActivityOf } from "./badges";
 import type { Env } from "./index";
 import { randomId, type Principal } from "./auth";
 import { plazaSeed, SEED_VERSION } from "./seed";
@@ -232,6 +236,9 @@ type CheckpointData = ReturnType<typeof CheckpointV1.parse>;
 /** Una entidad de actividad del lugar (búsqueda o punto de carrera), como la da `activityEntities`. */
 type ActivityItem = { id: string; owner: string; p: number[]; cp?: CheckpointData };
 
+/** Un color del coche que el distrito no da por ganado se vuelve a mirar pasado esto (`paintOk`). */
+const PAINT_RECHECK_MS = 30_000;
+
 interface Attachment {
   session_id: string;
   principal: Principal;
@@ -311,6 +318,12 @@ export class ChunkRoom extends DurableObject<Env> {
   /** De cada sesión: su reloj (para fechar cada muestra como se tomó) y su tope de frecuencia (pose-clock.ts). */
   private poseClocks = new Map<string, PoseClock>();
   private poseTat = new Map<string, number>();
+  /**
+   * Colores del coche de insignias de este distrito que la sesión aún no lleva en `cp` (los gana con
+   * la conexión abierta y la sesión nueva no llega a ella): lo comprobado con lo que guarda el
+   * distrito, por sesión y color (`paintOk`).
+   */
+  private paintsHere = new Map<string, Map<string, { ok: boolean; at: number }>>();
   /** Carreras de salida conjunta (rounds.ts): las rondas que se están formando o corriendo, y el temporizador de su salida. */
   private rounds: Round[] = [];
   private roundSeq = 0;
@@ -713,9 +726,11 @@ export class ChunkRoom extends DurableObject<Env> {
         const roads = this.carsHere;
         const carR = m.payload.car && unitQuat(m.payload.car.r);
         const car = m.payload.car && carR ? trim(m.payload.car, carR) : undefined;
-        // Con el coche va su daño (si lo tiene); sin coche, nada.
+        // Con el coche va su daño (si lo tiene) y su color, si es de los suyos (los de las insignias,
+        // solo con ellas: `Principal.cp`); sin coche, nada.
         const dmg = m.payload.car_damage;
-        const withCar = roads && car && this.inBounds(car.p) ? { car, ...(vehicle ? { vehicle } : {}), ...(dmg ? { car_damage: dmg } : {}) } : {};
+        const paint = m.payload.car_paint && this.paintOk(att, m.payload.car_paint, now) ? m.payload.car_paint : undefined;
+        const withCar = roads && car && this.inBounds(car.p) ? { car, ...(vehicle ? { vehicle } : {}), ...(dmg ? { car_damage: dmg } : {}), ...(paint ? { car_paint: paint } : {}) } : {};
         const jump = this.trackMove(ws, att, head.p, now);
         this.poses.set(att.session_id, { session_id: att.session_id, head, ...(hand_l ? { hand_l } : {}), ...(hand_r ? { hand_r } : {}), ...(emote ? { emote } : {}), ...withCar, ...(att.fight ? { fight: true } : {}), ...(weapon ? { weapon } : {}) });
         this.dirty.add(att.session_id);
@@ -807,6 +822,7 @@ export class ChunkRoom extends DurableObject<Env> {
     this.lastPoseAt.delete(att.session_id);
     this.poseClocks.delete(att.session_id);
     this.poseTat.delete(att.session_id);
+    this.paintsHere.delete(att.session_id);
     if (this.rounds.length) this.leaveRounds(att.session_id, Date.now());
     if (this.tagGames.size) this.leaveTag(att.session_id, Date.now());
     this.tagDwell.delete(att.session_id);
@@ -1855,6 +1871,33 @@ export class ChunkRoom extends DurableObject<Env> {
   /* ---------------------------------------------------------------- */
 
   /** Lo de las actividades de una persona en este lugar (para exportar sus datos). */
+  /**
+   * Si la sesión puede llevar ese color del coche: los de serie, los de su sesión (`cp`) y, si no,
+   * los de las insignias de este distrito según lo que guarda (una insignia ganada aquí con la
+   * conexión abierta: la sesión nueva con `cp` no llega a una conexión que ya está). Lo de aquí se
+   * mira una vez por sesión y color (un «no», otra vez pasados 30 s).
+   */
+  private paintOk(att: Attachment, want: CarPaintId, now: number): boolean {
+    if (paintAllowed(want, att.principal.cp)) return true;
+    if (att.principal.kind !== "user" || !this.chunkId) return false;
+    const d = districtByChunk(this.chunkId);
+    if (!d) return false;
+    let mine = this.paintsHere.get(att.session_id);
+    if (!mine) this.paintsHere.set(att.session_id, (mine = new Map()));
+    const was = mine.get(want);
+    if (was && (was.ok || now - was.at < PAINT_RECHECK_MS)) return was.ok;
+    const sub = att.principal.sub;
+    const here: ActivityOf = {
+      collected: [],
+      hunts_completed: this.sql.exec<{ set_key: string }>("SELECT set_key FROM act_hunt_done WHERE sub = ?", sub).toArray(),
+      best_times: this.sql.exec<{ race_key: string; ms: number }>("SELECT race_key, ms FROM act_race_best WHERE sub = ?", sub).toArray(),
+      daily_points: this.sql.exec<{ board_key: string; points: number }>("SELECT board_key, points FROM act_points WHERE sub = ?", sub).toArray(),
+    };
+    const ok = paintAllowed(want, paintsFromBadges(earnedIn(d.id, here)));
+    mine.set(want, { ok, at: now });
+    return ok;
+  }
+
   async activityOf(sub: string) {
     this.ensureChunk(null);
     return {

@@ -34,6 +34,11 @@ export interface Principal {
    */
   fr?: 1;
   /**
+   * Personas: los colores del coche que le dan sus insignias (cars.ts del protocolo). Lo lee el
+   * distrito con coches al recibir la pose (`car_paint`), sin preguntar al Directory.
+   */
+  cp?: string[];
+  /**
    * Agentes de una parcela: solo construyen en este chunk, dentro de este rectángulo, y lo que
    * hacen es del proyecto (`owner`, `prj_<id>`), no de la clave: revocarla no borra lo construido.
    */

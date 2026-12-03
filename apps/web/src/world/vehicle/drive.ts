@@ -15,6 +15,8 @@
  * HUD), parado, se arregla en un par de segundos; al entrar en la parrilla y cuando la grúa lo
  * devuelve a la pista, como nuevo. Suelta humo, chispas, cristales y marcas (car-fx-emit.ts).
  */
+import type { CarPaintId } from "@xenxo/protocol";
+import { myPaintId } from "./paint-pref";
 import * as THREE from "three";
 import { world } from "../../net/world-store";
 import { ceilingHeight, crowd, forEachSolidBox, forEachSolidMesh, groundHeight, resolveCircle, setVehicleBox, solidsVersion } from "../collision";
@@ -499,13 +501,25 @@ function turn(ctx: SeqCtx, want: number, rate: number) {
   ctx.bodyYaw.current += d * Math.min(1, rate * 8);
 }
 
-/** Lo que va en POSE: dónde está el coche (si lo hay) y si se va dentro. */
-export function carForPose(): { car?: { p: [number, number, number]; r: [number, number, number, number] }; vehicle?: "car"; car_damage?: ReturnType<typeof toWire> } {
+/** Lo que va en POSE: dónde está el coche (si lo hay), si se va dentro, su daño y su color. */
+export function carForPose(): {
+  car?: { p: [number, number, number]; r: [number, number, number, number] };
+  vehicle?: "car";
+  car_damage?: ReturnType<typeof toWire>;
+  car_paint?: CarPaintId;
+} {
   if (drive.phase === "none" || !carPose.visible) return {};
   const q = carPose.q;
   // Su daño va con el coche (sin daño, nada: los demás lo ven como nuevo).
   const dmg = toWire(carPose.damage);
-  return { car: { p: [carPose.p.x, carPose.p.y, carPose.p.z], r: [q.x, q.y, q.z, q.w] }, ...(SEATED.has(drive.phase) ? { vehicle: "car" as const } : {}), ...(dmg ? { car_damage: dmg } : {}) };
+  // Y su color, si lo ha elegido (si no, los demás le ponen el de serie de su número).
+  const paint = myPaintId();
+  return {
+    car: { p: [carPose.p.x, carPose.p.y, carPose.p.z], r: [q.x, q.y, q.z, q.w] },
+    ...(SEATED.has(drive.phase) ? { vehicle: "car" as const } : {}),
+    ...(dmg ? { car_damage: dmg } : {}),
+    ...(paint ? { car_paint: paint } : {}),
+  };
 }
 
 export function emitCar() {

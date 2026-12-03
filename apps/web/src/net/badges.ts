@@ -2,7 +2,7 @@
  * Insignias de la cuenta: las que tiene y la comprobación tras completar algo (las da el servidor
  * mirando lo que guardan los distritos; el cliente solo pregunta).
  */
-import { accountToken, authedApi } from "./account";
+import { accountToken, adoptQuietly, authedApi, type User } from "./account";
 
 export interface BadgeInfo {
   id: string;
@@ -27,8 +27,12 @@ export function checkBadgesSoon(onNew: (b: BadgeInfo[]) => void) {
   if (pending) clearTimeout(pending);
   pending = setTimeout(() => {
     pending = null;
-    authedApi<{ new: BadgeInfo[] }>("POST", "/me/badges/check")
-      .then((r) => r.new.length && onNew(r.new))
+    authedApi<{ new: BadgeInfo[]; token?: string; user?: User; principal?: { exp: number } }>("POST", "/me/badges/check")
+      .then((r) => {
+        // Una insignia que da un color de coche trae sesión nueva con él (`cp`): sin reconectar.
+        if (r.token && r.user && r.principal) adoptQuietly({ token: r.token, user: r.user, principal: r.principal });
+        if (r.new.length) onNew(r.new);
+      })
       .catch(() => {});
   }, 800);
 }

@@ -2,7 +2,7 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { XROrigin, useXR, useXRControllerLocomotion } from "@react-three/xr";
 import * as THREE from "three";
-import { CHUNK_SIZE, isWeaponId, msg, type ClientMessage } from "@xenxo/protocol";
+import { CHUNK_SIZE, isWeaponId, msg, plateText, type ClientMessage } from "@xenxo/protocol";
 import { net, spawn } from "../net/session";
 import { useCars, world } from "../net/world-store";
 import type { AvatarRef } from "@xenxo/protocol";
@@ -22,7 +22,8 @@ import { controls } from "../controls";
 import { carForPose, carFrame, carPose, drive, dropCar, requestCar, seated } from "./vehicle/drive";
 import { useDrive } from "./vehicle/drive-state";
 import { applyCarPose, CarModel, createCarHandle, LooseWheels } from "./vehicle/CarModel";
-import { CAR, paintFor } from "./vehicle/car";
+import { CAR } from "./vehicle/car";
+import { myPaintColor, useCarPaint } from "./vehicle/paint-pref";
 import { rivalNear } from "./vehicle/rivals";
 import { bumpNpcs, camKick, parkourFall, peopleBusy, peopleFrame, prepareFights, resetPeople, selfFx, startStrike, striking, type PeopleOut } from "./people/selfPeople";
 import { cancelSlide, slideDir, slideEmote, slideP, slideStep, sliding, startSlide } from "./people/slide";
@@ -143,6 +144,8 @@ export const playerBulk = { r: 0.3 };
 
 export function Player({ active }: { active: boolean }) {
   const user = useAccount();
+  // El color del coche que se elige en Cuenta: al cambiarlo, el coche se vuelve a pintar.
+  useCarPaint();
   const chosen = useChosenPreset();
   const accountDefault = useAccountPreset(user && !user.avatar_hash ? user.id : undefined);
   // El propio personaje nunca depende de la sesión (cambiaría al ir de un lugar a otro).
@@ -663,7 +666,7 @@ export function Player({ active }: { active: boolean }) {
           compilados: world/warm.ts), escondido: al sacarlo con la C ya está. En las gafas no hay coche. */}
       {(driving.phase !== "none" || (cars && !inXR)) && (
         <Suspense fallback={null}>
-          <CarModel handle={carHandle} paint={paintFor(user?.player_no != null ? `n${user.player_no}` : (world.sessionId ?? "local"))} />
+          <CarModel handle={carHandle} paint={myPaintColor(user?.player_no != null ? `n${user.player_no}` : (world.sessionId ?? "local"))} plate={plateText(user?.player_no)} />
           <LooseWheels source={looseWheels} />
         </Suspense>
       )}

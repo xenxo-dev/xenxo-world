@@ -30,7 +30,7 @@ import { forgetTracks } from "./vehicle/car-fx";
 const CAR_FX_FAR = 70;
 import { aimHands } from "./people/arms";
 import { HeldWeapon } from "./people/HeldWeapon";
-import { isWeaponId } from "@xenxo/protocol";
+import { carPaintOf, isWeaponId, plateText } from "@xenxo/protocol";
 import { CAR, driverRoot, paintFor } from "./vehicle/car";
 import { driverFx, driverLean, releaseDriver } from "./vehicle/driver";
 import { dropRival, putRival } from "./vehicle/rivals";
@@ -220,7 +220,7 @@ function crowdedFor(id: string, full: number): boolean {
   return false;
 }
 
-function RemoteAvatar({ sessionId, name, avatar, paint }: { sessionId: string; name: string; avatar?: AvatarRef; paint: string }) {
+function RemoteAvatar({ sessionId, name, avatar, paint, plate }: { sessionId: string; name: string; avatar?: AvatarRef; paint: string; plate: string }) {
   const body = useRef<THREE.Group>(null);
   const person = useRef<THREE.Group>(null);
   const motion = useRef(createMotion()).current;
@@ -506,7 +506,7 @@ function RemoteAvatar({ sessionId, name, avatar, paint }: { sessionId: string; n
     <>
       {hasCar && (
         <Suspense fallback={null}>
-          <CarModel handle={carHandle} paint={paint} />
+          <CarModel handle={carHandle} paint={paint} plate={plate} />
         </Suspense>
       )}
       <group ref={body}>
@@ -546,7 +546,8 @@ export function Avatars() {
           key={`${p.session_id}:${p.avatar?.hash ?? ""}`}
           sessionId={p.session_id}
           avatar={p.avatar}
-          paint={paintFor(p.player_no != null ? `n${p.player_no}` : p.session_id)}
+          paint={carPaintOf(world.carPaints.get(p.session_id))?.color ?? paintFor(p.player_no != null ? `n${p.player_no}` : p.session_id)}
+          plate={plateText(p.player_no)}
           name={
             p.kind === "agent"
               ? `${t("agents.agentPrefix")} · ${p.display_name}`

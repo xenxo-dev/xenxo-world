@@ -140,6 +140,8 @@ export type UserRow = {
   presence_hidden?: number;
   friends_n?: number;
   friends_in?: number;
+  /** Sus insignias (ids separados por comas): de ellas salen los colores del coche (`Principal.cp`). */
+  badge_ids?: string | null;
 };
 
 export type PublicProject = {
@@ -847,7 +849,8 @@ export class Directory extends DurableObject<Env> {
         .exec<UserRow>(
           `SELECT id, display_name, avatar_hash, avatar_format, created_at, player_no, session_epoch, weapons, presence_hidden,
              (SELECT COUNT(*) FROM friends WHERE a = users.id OR b = users.id) AS friends_n,
-             (SELECT COUNT(*) FROM friend_requests WHERE to_id = users.id AND status = 'pending') AS friends_in
+             (SELECT COUNT(*) FROM friend_requests WHERE to_id = users.id AND status = 'pending') AS friends_in,
+             (SELECT group_concat(badge_id) FROM badges WHERE user_id = users.id) AS badge_ids
            FROM users WHERE id = ?`,
           id,
         )

@@ -4,6 +4,8 @@
  * newtons y segundos. El frente es +Z y la izquierda +X; el origen está en el suelo, en el centro
  * entre las ruedas a lo ancho (a lo largo, la carrocería va de −1,94 a 2,42).
  */
+import { paintSeedOf, SERIES_PAINTS } from "@xenxo/protocol";
+
 export const CAR = {
   /** Piezas de seed-assets: carrocería (con el interior), puertas y ruedas (izquierda y derecha). */
   models: { body: "vehicle_car", doorL: "vehicle_car_door_l", doorR: "vehicle_car_door_r", wheelL: "vehicle_car_wheel_l", wheelR: "vehicle_car_wheel_r" },
@@ -57,7 +59,8 @@ export const CAR = {
   eye: { x: 0, y: 0.9, z: 0.4 },
   entry: { x: 1.62, z: -0.3 },
   /** Pinturas de serie (la de cada coche sale de quien lo conduce). */
-  paints: ["#a3121b", "#16181d", "#e6e7ea", "#59616d", "#1c3d78", "#0e5a49", "#c99a1f", "#5e1b52"],
+  /** Los colores de serie (cars.ts del protocolo: los de las insignias van aparte). */
+  paints: SERIES_PAINTS.map((p) => p.color),
 
   /* --- Física (vehículo de rayos de Rapier: cada rueda es un rayo con muelle y amortiguador) --- */
   mass: 1350,
@@ -179,9 +182,7 @@ export function leanFor(sitHeight: number): number {
   return Math.min(CAR.leanMax, Math.max(CAR.lean, need));
 }
 
-/** Pintura del coche de alguien (siempre la misma para la misma sesión). */
+/** Pintura de serie del coche de alguien (siempre la misma para el mismo número o sesión; cars.ts del protocolo). */
 export function paintFor(seed: string): string {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  return CAR.paints[(h >>> 0) % CAR.paints.length]!;
+  return paintSeedOf(seed).color;
 }
