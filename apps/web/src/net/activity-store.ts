@@ -93,6 +93,8 @@ class ActivityStore {
     const run = this.round.round === p.round ? myRun(this.round, me) : null;
     if (run) this.race = { race: p.race, t0: now - (serverNow - p.go_at), next: run.next, total: run.total };
     else if (this.round.round === p.round && this.race?.race === p.race) this.race = null;
+    // He llegado a la meta (con cuenta o sin ella): eso es terminar una carrera.
+    if (mine?.ms !== undefined) firstSteps.mark("race");
     this.bump();
   }
 

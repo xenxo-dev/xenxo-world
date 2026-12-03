@@ -3076,7 +3076,7 @@ await scenario("quedadas: moderación anuncia un día y un sitio (con su jam, si
   assert(!(after.meetups ?? []).some((m) => m.id === id), "y ya no sale en /boot");
 });
 
-await scenario("contadores de visitas: sumas por día de visitas, entradas, lugares y cuentas, con la etiqueta del enlace; solo los ve moderación", async () => {
+await scenario("contadores de visitas: sumas por día de visitas, vueltas, entradas, lugares, primeras carreras, clips compartidos y cuentas, con la etiqueta del enlace; solo los ve moderación", async () => {
   const guest = new Api(baseUrl, ((await (await fetch(new URL("/auth/guest", baseUrl), { method: "POST" })).json()) as { token: string }).token);
   const denied = await guest.call("GET", "/mod/stats");
   assert(!denied.ok && denied.status === 403, "sin moderación, nada");
@@ -3115,6 +3115,29 @@ await scenario("contadores de visitas: sumas por día de visitas, entradas, luga
   assert((await count("enter", tag)) === 1, "una entrada al mundo con la etiqueta");
   assert((await count("place", "plaza")) === before.plaza + 1, "y en la plaza");
   assert((await count("signup", tag)) === 1, "una cuenta nueva con la etiqueta");
+  // El embudo que solo sabe el navegador (net/funnel.ts de la web), en peticiones que ya hace: la
+  // vuelta otro día en el primer arranque, y la primera carrera y los clips compartidos en el
+  // arranque, en el WebSocket del nexo y la plaza o en el pase de un distrito (no en los dos).
+  const tagF = `${tag}-f`;
+  assert((await fetch(new URL(`/boot?first=1&back=1&src=${tagF}`, baseUrl))).ok, "visita de quien ya vino otro día");
+  assert((await fetch(new URL(`/boot?race=1&clips=2&src=${tagF}`, baseUrl))).ok, "un arranque con lo pendiente del embudo");
+  const newGuest = async () => ((await (await fetch(new URL("/auth/guest", baseUrl), { method: "POST" })).json()) as { token: string }).token;
+  const g1 = await newGuest();
+  (await XenxoClient.connect({ baseUrl, token: g1, src: tagF, funnel: { race: true, clips: 9 } })).close();
+  // La misma sesión otra vez enseguida: no suma (nadie infla el contador a base de reconectar).
+  (await XenxoClient.connect({ baseUrl, token: g1, src: tagF, funnel: { race: true, clips: 1 } })).close();
+  // A un distrito (el Taller): con el pase.
+  (await XenxoClient.connect({ baseUrl, token: await newGuest(), chunkId: "c_0_-1", src: tagF, funnel: { clips: 1 } })).close();
+  let clips = 0;
+  for (let i = 0; i < 40 && clips < 8; i++) {
+    await sleep(500);
+    clips = await count("clip", tagF);
+  }
+  assert(clips === 8, `clips compartidos: 2 del arranque, 5 como mucho de una vez y 1 del pase (hay ${clips})`);
+  assert((await count("race", tagF)) === 2, "primeras carreras: la del arranque y la del WebSocket, no la repetida");
+  assert((await count("return", tagF)) === 1, "una vuelta otro día");
+  assert((await count("visit", tagF)) === 1, "y su visita");
+  assert((await count("return", tag)) === 0, "sin back=1 no es una vuelta");
   const all = await admin.call<Rows>("GET", "/mod/stats?days=1");
   const raw = JSON.stringify(all.ok ? all.data : null);
   assert(!/usr_|g_[A-Za-z0-9_-]{6,}/.test(raw), "son sumas: ni cuentas ni sesiones");

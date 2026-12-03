@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { loadPref, savePref } from "../config";
+import { funnel } from "./funnel";
 
 export const FIRST_STEPS = ["door", "wheel", "account", "find", "race"] as const;
 export type FirstStep = (typeof FIRST_STEPS)[number];
@@ -29,6 +30,8 @@ export const firstSteps = {
   mark(step: FirstStep) {
     if (state.done.includes(step)) return;
     set({ ...state, done: [...state.done, step] });
+    // La primera carrera terminada en este navegador es un paso del embudo (se cuenta, sin quién).
+    if (step === "race") funnel.firstRace();
   },
   close() {
     if (!state.closed) set({ ...state, closed: true });

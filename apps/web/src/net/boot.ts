@@ -8,13 +8,15 @@
  * El panel la vuelve a pedir cada minuto mientras está a la vista; dentro del mundo, no.
  *
  * La primera de cada pestaña lleva `first=1` y la etiqueta del enlace (campaign.ts): así el servidor
- * suma una visita al contador del día (una suma: no sabe de quién).
+ * suma una visita al contador del día (una suma: no sabe de quién), y `back=1` si este navegador ya
+ * vino otro día. Cualquiera lleva además lo que quede por contar del embudo (funnel.ts).
  */
 import { useSyncExternalStore } from "react";
 import { REALTIME_URL } from "../config";
 import type { Project } from "./account";
 import { withCampaign } from "./campaign";
 import type { DistrictInfo } from "./districts";
+import { funnel, RETURNING } from "./funnel";
 import type { Jam } from "./jams";
 import type { Meetup } from "./meetups";
 import { checkOutage, noteFull } from "./outage";
@@ -72,10 +74,13 @@ async function fetchBoot(): Promise<Boot | null> {
   const first = firstOfVisit();
   if (first) {
     url.searchParams.set("first", "1");
-    withCampaign(url);
+    if (RETURNING) url.searchParams.set("back", "1");
   }
+  const sent = funnel.attach(url);
+  if (first || sent) withCampaign(url);
   try {
     const r = await fetch(url);
+    funnel.settle(sent, r.ok);
     if (!r.ok) {
       const body = (await r.json().catch(() => null)) as { error?: string } | null;
       // El plan gratuito ha cortado por hoy: el panel lo dice (hud/Capacity.tsx).
@@ -91,6 +96,7 @@ async function fetchBoot(): Promise<Boot | null> {
     return b;
   } catch (e) {
     // No ha llegado: la visita no se ha contado (se intentará con la siguiente).
+    funnel.settle(sent, false);
     if (first) {
       try {
         sessionStorage.removeItem(VISIT);

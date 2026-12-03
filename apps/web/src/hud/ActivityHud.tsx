@@ -28,7 +28,7 @@ function RivalLine() {
  * mientras se corre, y la clasificación al llegar. Quien va en coche sin correr ve que se está
  * formando una, para apuntarse.
  */
-function RoundPanel({ r }: { r: RoundState }) {
+function RoundPanel({ r, onSignup }: { r: RoundState; onSignup: () => void }) {
   const me = world.sessionId;
   const left = r.go_at - world.serverNow();
   if (!r.mine) {
@@ -80,13 +80,31 @@ function RoundPanel({ r }: { r: RoundState }) {
           {t(mine.ms < rivalLap(r.race)!.ms ? "rival.beat" : "rival.lost", { time: formatRaceTime(rivalLap(r.race)!.ms), gap: gapText(mine.ms - rivalLap(r.race)!.ms).replace(/^[+−]/, "") })}
         </p>
       )}
-      {mine?.ms !== undefined && !accountToken() && <p className="meta mt-2 max-w-64 text-center text-xs text-soft">{t("round.guest")}</p>}
+      {/* Quien corre sin cuenta acaba de llegar: es el momento de decirle cómo entra en el marcador. */}
+      {mine?.ms !== undefined && !accountToken() && (
+        <div className="mt-2 flex max-w-64 flex-col items-center gap-1.5 text-center">
+          <p className="meta text-xs text-soft">{t("round.guest")}</p>
+          <SignupButton onSignup={onSignup} />
+        </div>
+      )}
     </div>
   );
 }
 
-/** Avisos de las actividades (lo recogido y la carrera) y el cronómetro mientras se corre. */
-export function ActivityHud() {
+/** «Crear cuenta», dentro de un aviso que no se toca (el HUD deja pasar los toques salvo aquí). */
+function SignupButton({ onSignup }: { onSignup: () => void }) {
+  return (
+    <button onClick={onSignup} className="neon-tube pointer-events-auto rounded-lg px-3 py-1 text-xs font-medium">
+      {t("activity.signup")}
+    </button>
+  );
+}
+
+/**
+ * Avisos de las actividades (lo recogido y la carrera) y el cronómetro mientras se corre. A quien no
+ * tiene cuenta, en el momento en que algo no se le guarda, se le ofrece crearla (`onSignup`).
+ */
+export function ActivityHud({ onSignup }: { onSignup: () => void }) {
   const a = useActivity();
   const lang = useLang();
   const [, tick] = useState(0);
@@ -101,7 +119,7 @@ export function ActivityHud() {
   // La carrera de salida conjunta de la que se sabe algo (mientras valga: round.ts).
   const grid = a.round && roundFresh(a.round, now) ? a.round : null;
   // Lo que cuenta un objeto (y el final de una carrera) se queda más tiempo: hay que leerlo.
-  const long = (a.toast?.kind === "race" && a.toast.state === "finish") || (a.toast?.kind === "collected" && !!a.toast.note) || a.toast?.kind === "badge";
+  const long = (a.toast?.kind === "race" && a.toast.state === "finish") || (a.toast?.kind === "collected" && !!a.toast.note) || a.toast?.kind === "badge" || a.toast?.kind === "guest";
   const toast = a.toast && now - a.toast.at < (long ? 8000 : 3200) ? a.toast : null;
   const note = toast?.kind === "collected" && toast.note ? (toast.note[lang] ?? toast.note.en ?? Object.values(toast.note)[0]) : null;
   let text = "";
@@ -122,13 +140,20 @@ export function ActivityHud() {
   // Ronda del tablero en juego: cuántas baldosas quedan y cuánto tiempo.
   const left = round ? Math.max(0, (round.ms_left ?? 0) - (now - round.at)) : 0;
   const roundText = round ? t("activity.tilesGo", { done: round.done.length, total: round.lit.length, s: Math.ceil(left / 1000) }) : "";
+  // Sin cuenta, lo de ahora no se guarda (lo que encuentra, sus tiempos, los puntos del tablero).
+  const askSignup = !accountToken() && (toast?.kind === "guest" || (toast?.kind === "tiles" && toast.state === "won"));
   if (!text && !a.race && !roundText && !grid) return null;
   return (
     <div className="pointer-events-none absolute left-1/2 top-20 flex -translate-x-1/2 flex-col items-center gap-2">
       {a.race && <div className={`${box} display px-4 py-1.5 text-2xl tabular-nums text-neon`}>{formatRaceTime(Math.max(0, now - a.race.t0))}</div>}
-      {grid && <RoundPanel r={grid} />}
+      {grid && <RoundPanel r={grid} onSignup={onSignup} />}
       {roundText && <div className={`${box} display px-4 py-1.5 text-lg tabular-nums text-neon`}>{roundText}</div>}
-      {text && <div className={`${box} px-4 py-2 text-sm text-cal`}>{text}</div>}
+      {text && (
+        <div className={`${box} flex max-w-md flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-4 py-2 text-center text-sm text-cal`}>
+          <span>{text}</span>
+          {askSignup && <SignupButton onSignup={onSignup} />}
+        </div>
+      )}
       {note && <div className={`${box} meta max-w-md px-4 py-3 text-center text-sm leading-relaxed text-soft`}>{note}</div>}
     </div>
   );

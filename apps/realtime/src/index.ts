@@ -15,7 +15,7 @@ import { communityGates, SHOWCASE_SLOTS, type CommunityGate } from "./nexo";
 import { fetchDevManifest, fetchManifest } from "./games";
 import { defaultAvatarFor, MAX_AGENT_KEYS_PER_PROJECT, MAX_SKINS, type ChunkHostRow, type CommunityDistrict, type Directory, type UserRow } from "./directory";
 import { allowed, type LimitKind, type RateLimiter } from "./ratelimit";
-import { statTag, type Flags, type StatItem } from "./ops";
+import { FUNNEL_MAX_CLIPS, statTag, type Flags, type StatEvent, type StatItem } from "./ops";
 import { RECOVERY_FRESH_MS } from "./recovery";
 
 export { ChunkRoom } from "./chunk-room";
@@ -150,9 +150,9 @@ function takeStats(): StatItem[] {
   return batch;
 }
 
-function countStat(env: Env, ctx: ExecutionContext, event: "visit" | "enter" | "place", tag: string) {
+function countStat(env: Env, ctx: ExecutionContext, event: Exclude<StatEvent, "signup" | "project">, tag: string, n = 1) {
   const k = `${event}|${tag}`;
-  statQueue.set(k, (statQueue.get(k) ?? 0) + 1);
+  statQueue.set(k, (statQueue.get(k) ?? 0) + n);
   if (statFlushing) return;
   statFlushing = true;
   ctx.waitUntil(
@@ -190,6 +190,28 @@ function countEntry(env: Env, ctx: ExecutionContext, p: Principal, chunkId: stri
   if (p.kind === "agent") return;
   if (firstTime(`e:${p.sub}`, 30 * 60_000)) countStat(env, ctx, "enter", statTag(src));
   if (firstTime(`p:${p.sub}:${chunkId}`, 10 * 60_000)) countStat(env, ctx, "place", placeTag(chunkId));
+}
+
+/**
+ * Lo del embudo que trae una petición que ya se hace (la web lo guarda hasta entonces: net/funnel.ts):
+ * `race=1`, la primera carrera terminada en ese navegador, y `clips=<n>`, los clips compartidos.
+ */
+function funnelOf(url: URL): { race: boolean; clips: number } | null {
+  const race = url.searchParams.get("race") === "1";
+  const clips = Math.max(0, Math.min(FUNNEL_MAX_CLIPS, Math.floor(Number(url.searchParams.get("clips")) || 0)));
+  return race || clips ? { race, clips } : null;
+}
+
+function countFunnelOf(env: Env, ctx: ExecutionContext, f: { race: boolean; clips: number }, tag: string) {
+  if (f.race) countStat(env, ctx, "race", tag);
+  if (f.clips) countStat(env, ctx, "clip", tag, f.clips);
+}
+
+/** El embudo, al entrar en un lugar (WebSocket o pase): como mucho una vez por sesión cada rato, para que nadie lo infle. */
+function countFunnel(env: Env, ctx: ExecutionContext, p: Principal, url: URL) {
+  if (p.kind === "agent") return;
+  const f = funnelOf(url);
+  if (f && firstTime(`f:${p.sub}`, 10 * 60_000)) countFunnelOf(env, ctx, f, statTag(url.searchParams.get("src")));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1322,8 +1344,17 @@ const worker = {
 
       /* --- El arranque del panel: distritos, proyectos, jams, marcadores y quién hay, en una petición --- */
       if (path === "/boot" && req.method === "GET") {
-        // La primera de cada visita se suma al contador del día (con la etiqueta de su enlace, ?v=…, si la traía).
-        if (url.searchParams.get("first") === "1" && (await limit(env, "visit", req))) countStat(env, ctx, "visit", statTag(url.searchParams.get("src")));
+        // La primera de cada visita se suma al contador del día (con la etiqueta de su enlace, ?v=…, si
+        // la traía), y a las vueltas si el navegador ya vino otro día; cualquiera puede traer además lo
+        // que quede por contar del embudo (net/funnel.ts de la web).
+        const first = url.searchParams.get("first") === "1";
+        const f = funnelOf(url);
+        if ((first || f) && (await limit(env, "visit", req))) {
+          const tag = statTag(url.searchParams.get("src"));
+          if (first) countStat(env, ctx, "visit", tag);
+          if (first && url.searchParams.get("back") === "1") countStat(env, ctx, "return", tag);
+          if (f) countFunnelOf(env, ctx, f, tag);
+        }
         return withHeaders(await bootResponse(env, ctx), h);
       }
 
@@ -2083,6 +2114,8 @@ const worker = {
         if (node && !(await nodeAlive(node.id, node.url)).ok) return json(UNAVAILABLE, 503, { ...h, "Cache-Control": "no-store", "Retry-After": "30" });
         // A un nodo se entra sin pasar más por aquí: la entrada se cuenta con el pase. (Aquí, al abrir el WebSocket.)
         if (node) countEntry(env, ctx, p, chunkId, url.searchParams.get("src"));
+        // Lo del embudo viaja siempre con el pase de un distrito (la web no lo repite en su WebSocket).
+        countFunnel(env, ctx, p, url);
         return json({ url: await socketFor(env, req, chunkId, p, raw), remote: !!node, ...(node ? { host: node.name } : {}) }, 200, { ...h, "Cache-Control": "no-store" });
       }
 
@@ -2118,6 +2151,7 @@ const worker = {
         if (!(await sessionAlive(env, p))) return json({ error: "session_expired", message: "tu sesión ha caducado; vuelve a entrar" }, 401, h);
         if (await closedFor(env, chunkId, p)) return json(SOON, 403, h);
         countEntry(env, ctx, p, chunkId, url.searchParams.get("src"));
+        countFunnel(env, ctx, p, url);
         headers.set("X-Principal", JSON.stringify(p));
         headers.set("Upgrade", "websocket");
         return stub.fetch(new Request("https://do/ws", { headers }));

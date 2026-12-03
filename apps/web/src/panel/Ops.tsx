@@ -80,7 +80,8 @@ export function EmergencySwitches() {
 }
 
 const PERIODS = ["7", "30", "90"] as const;
-const COUNTED: StatEvent[] = ["visit", "enter", "signup", "project"];
+/** En el orden del embudo: llegan, vuelven, entran, terminan una carrera, comparten, se hacen cuenta, publican. */
+const COUNTED: StatEvent[] = ["visit", "return", "enter", "race", "clip", "signup", "project"];
 
 /** Nombre de un lugar del contador: el nexo, la plaza, un distrito o «los de la comunidad». */
 function placeLabel(tag: string, lang: string): string {
@@ -119,7 +120,8 @@ export function VisitStats() {
   const sum = (pick: (r: StatRow) => boolean) => (rows ?? []).reduce((n, r) => (pick(r) ? n + r.n : n), 0);
   const tags = [...new Set((rows ?? []).filter((r) => r.event !== "place").map((r) => r.tag))]
     .map((tag) => ({ tag, n: COUNTED.map((e) => sum((r) => r.event === e && r.tag === tag)) }))
-    .sort((a, b) => b.n[0]! - a.n[0]! || b.n[1]! - a.n[1]!);
+    // Primero las que más visitas traen y, a igualdad, las que más entradas al mundo.
+    .sort((a, b) => b.n[0]! - a.n[0]! || b.n[2]! - a.n[2]!);
   const places = [...new Set((rows ?? []).filter((r) => r.event === "place").map((r) => r.tag))]
     .map((tag) => ({ tag, n: sum((r) => r.event === "place" && r.tag === tag) }))
     .sort((a, b) => b.n - a.n);
@@ -145,7 +147,7 @@ export function VisitStats() {
 
           <h4 className="mt-5 text-sm font-medium text-cal/80">{t("ops.stats.byTag")}</h4>
           <div className="mt-1 overflow-x-auto">
-            <table className="w-full min-w-[26rem] border-collapse">
+            <table className="w-full min-w-[40rem] border-collapse">
               <thead>
                 <tr>
                   <th className={th}>{t("ops.stats.tag")}</th>

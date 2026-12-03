@@ -5,7 +5,8 @@
  */
 import { useEffect, useState } from "react";
 import { t, useLang, type Key } from "../i18n";
-import { recordingSupported, toggleRecording, useRec } from "../world/cine/recorder";
+import { funnel } from "../net/funnel";
+import { downloadFile, dropClip, recordingSupported, toggleRecording, useRec } from "../world/cine/recorder";
 import { CINE_CAMS, CINE_FRAMES, setCine, useCine } from "../world/cine/state";
 
 const box = "rounded-2xl border border-cal/15 bg-noche/85 backdrop-blur";
@@ -38,11 +39,64 @@ export function RecNotice() {
     const id = setTimeout(() => setShown(0), 4000);
     return () => clearTimeout(id);
   }, [n]);
-  if (!r.last || shown !== n) return null;
+  // Un clip listo para compartir lo enseña ClipShare, con sus botones.
+  if (!r.last || shown !== n || r.last.result === "ready") return null;
   return (
     <p role="status" className="pointer-events-none absolute left-1/2 top-16 -translate-x-1/2 rounded-xl border border-cal/10 bg-noche/80 px-3 py-1.5 text-sm text-cal/85 backdrop-blur">
       {t(`clip.${r.last.result}` as Key)}
     </p>
+  );
+}
+
+/**
+ * El clip recién grabado, donde el navegador sabe compartir archivos (el móvil): en un toque al menú
+ * de compartir del sistema (TikTok, Instagram, WhatsApp…), o a las descargas. Solo el vídeo, sin
+ * texto ni enlace: con ellos, algunas apps se quedan con el texto y pierden el vídeo (la marca ya
+ * dice xenxo.io). Cada clip compartido suma al contador del embudo (net/funnel.ts), sin quién.
+ */
+export function ClipShare() {
+  useLang();
+  const r = useRec();
+  const [busy, setBusy] = useState(false);
+  const file = r.clip;
+  if (!file) return null;
+  const share = async () => {
+    setBusy(true);
+    try {
+      await navigator.share({ files: [file] });
+      funnel.clipShared();
+      dropClip();
+    } catch (e) {
+      // Cancelado: el clip sigue aquí. Cualquier otro fallo: que no se pierda, a las descargas.
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        downloadFile(file, file.name);
+        dropClip();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const keep = () => {
+    downloadFile(file, file.name);
+    dropClip();
+  };
+  return (
+    <div
+      role="dialog"
+      aria-label={t("clip.ready")}
+      className="pointer-events-auto absolute left-1/2 top-16 flex max-w-[94vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-cal/15 bg-noche/90 px-3 py-2 text-sm text-cal backdrop-blur"
+    >
+      <span className="text-cal/85">{t("clip.ready")}</span>
+      <button className="neon-tube rounded-lg px-3 py-1 text-sm font-medium" disabled={busy} onClick={share}>
+        {t("clip.share")}
+      </button>
+      <button className="btn-ghost rounded-lg px-3 py-1 text-sm" disabled={busy} onClick={keep}>
+        {t("clip.keep")}
+      </button>
+      <button aria-label={t("clip.discard")} title={t("clip.discard")} className="grid h-7 w-7 place-items-center rounded-lg text-cal/60 hover:bg-cal/10 hover:text-cal" onClick={dropClip}>
+        ✕
+      </button>
+    </div>
   );
 }
 

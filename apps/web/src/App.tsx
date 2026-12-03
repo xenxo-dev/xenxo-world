@@ -18,7 +18,7 @@ import { LootCard } from "./hud/WeaponHud";
 import { SandboxTools } from "./hud/SandboxTools";
 import { GuideButton, GuideCard, NexoTip, TouchHint } from "./hud/GuideCard";
 import { FirstSteps } from "./hud/FirstSteps";
-import { CineBar, RecNotice } from "./hud/CineBar";
+import { CineBar, ClipShare, RecNotice } from "./hud/CineBar";
 import { useCine } from "./world/cine/state";
 import { errorText, placeName, t, useLang } from "./i18n";
 import { setGuestName as setSessionGuestName, startSession, teleport, travel } from "./net/session";
@@ -237,11 +237,13 @@ export function App() {
         <div className="pointer-events-none absolute inset-0">
           <CineBar />
           <RecNotice />
+          <ClipShare />
         </div>
       )}
       {inWorld && !cineOn && (
         <div className="pointer-events-none absolute inset-0">
           <RecNotice />
+          <ClipShare />
           <div className={`pointer-events-auto absolute left-4 top-[max(1rem,env(safe-area-inset-top))] flex items-center gap-3 px-3 py-2 text-sm ${hudBox}`}>
             <button onClick={() => setInWorld(false)} className="text-cal/80 hover:text-cal" aria-label={t("hud.backLabel")}>
               {t("hud.back")}
@@ -268,7 +270,12 @@ export function App() {
           <TravelToast />
           <Unavailable />
           <Capacity />
-          <ActivityHud />
+          <ActivityHud
+            onSignup={() => {
+              setPanelSection("account");
+              setInWorld(false);
+            }}
+          />
           <TagHud />
           <LootCard />
           <SandboxTools />

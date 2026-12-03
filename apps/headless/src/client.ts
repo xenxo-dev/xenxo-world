@@ -27,6 +27,8 @@ export interface ConnectOptions {
   npcHost?: boolean;
   /** Etiqueta del enlace por el que se llega (`?v=` en la web): el servidor la suma a sus contadores del día. */
   src?: string;
+  /** Lo que la web lleva del embudo al entrar en un lugar (§11): su primera carrera terminada y los clips compartidos. */
+  funnel?: { race?: boolean; clips?: number };
 }
 
 export class XenxoClient {
@@ -63,11 +65,17 @@ export class XenxoClient {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     url.searchParams.set("token", token);
     if (o.src) url.searchParams.set("src", o.src);
+    const funnel = (u: URL) => {
+      if (o.funnel?.race) u.searchParams.set("race", "1");
+      if (o.funnel?.clips) u.searchParams.set("clips", String(o.funnel.clips));
+    };
     // Un distrito puede vivir en otro servidor: el pase dice dónde conectar (servidores antiguos no
     // tienen /ticket: entonces, aquí). La plaza y el nexo siempre están en el servidor principal.
     if (chunkId !== "c_0_0" && chunkId !== "c_0_-1000") {
       const ticket = new URL(`/chunk/${chunkId}/ticket`, o.baseUrl);
       if (o.src) ticket.searchParams.set("src", o.src);
+      // Como la web: a un distrito, lo del embudo va con el pase y no se repite en el WebSocket.
+      funnel(ticket);
       const t = await fetch(ticket, { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
       if (t?.ok) {
         url = new URL(((await t.json()) as { url: string }).url);
@@ -75,7 +83,9 @@ export class XenxoClient {
         if (o.src && url.searchParams.has("token")) url.searchParams.set("src", o.src);
       }
       else if (t && t.status !== 404) throw new Error(`ticket ${chunkId} → HTTP ${t.status}`);
-    }
+      // Un servidor sin /ticket: entonces va en el WebSocket.
+      else if (t?.status === 404) funnel(url);
+    } else funnel(url);
 
     this.ws = new WebSocket(url);
     await new Promise<void>((resolve, reject) => {

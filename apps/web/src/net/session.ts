@@ -2,6 +2,7 @@ import { msg, PLACES, type ClientMessage } from "@xenxo/protocol";
 import { REALTIME_URL } from "../config";
 import { accountToken } from "./account";
 import { campaign, withCampaign } from "./campaign";
+import { funnel } from "./funnel";
 import { checkOutage, clearOutage, noteFull } from "./outage";
 import { WebSocketAdapter, type NetworkAdapter } from "./NetworkAdapter";
 import { world } from "./world-store";
@@ -63,7 +64,17 @@ async function overCapacity(r: Response): Promise<boolean> {
  */
 async function remoteSocket(chunkId: string, token: string): Promise<string | undefined> {
   if (chunkId === PLACES.nexo || chunkId === PLACES.plaza) return undefined;
-  const r = await fetch(withCampaign(new URL(`/chunk/${chunkId}/ticket`, REALTIME_URL)), { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  const url = withCampaign(new URL(`/chunk/${chunkId}/ticket`, REALTIME_URL));
+  // Lo que quede por contar del embudo (funnel.ts) va con el pase: lo suma el Worker, viva donde viva el distrito.
+  const sent = funnel.attach(url);
+  let r: Response;
+  try {
+    r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+  } catch (e) {
+    funnel.settle(sent, false);
+    throw e;
+  }
+  funnel.settle(sent, r.ok);
   if (r.status === 503) throw (await overCapacity(r)) ? new Full() : new Unavailable();
   // Un token que ya no vale (el de invitado guardado): el siguiente intento pide otro.
   if (r.status === 401) guest = null;

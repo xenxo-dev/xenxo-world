@@ -4,7 +4,9 @@
  *
  * Se graba el canvas del mundo (el HUD es HTML: no sale). Los clips llevan la marca
  * «xenxo.io · lugar»: para eso cada frame se copia a un canvas 2D con el texto encima, y lo que se
- * graba es ese. El archivo se descarga al terminar (MP4 donde el navegador sabe; si no, WebM).
+ * graba es ese. El archivo se descarga al terminar (MP4 donde el navegador sabe; si no, WebM), salvo
+ * los clips donde el navegador sabe mandar archivos al menú de compartir del sistema (el móvil):
+ * entonces se ofrecen para compartirlos en un toque (`rec.clip`, hud/CineBar.tsx → ClipShare).
  *
  * El HUD pide (`requestRecording`, `stopRecording`); quien graba es `Recorder.tsx`, dentro de la
  * escena, justo después de dibujar cada frame.
@@ -12,8 +14,11 @@
 import { useSyncExternalStore } from "react";
 
 export type RecKind = "cine" | "clip";
-/** `early`: se paró antes de que el navegador llegase a empezar a grabar (no hay vídeo que guardar). */
-export type RecResult = "saved" | "failed" | "unsupported" | "early";
+/**
+ * `early`: se paró antes de que el navegador llegase a empezar a grabar (no hay vídeo que guardar).
+ * `ready`: un clip listo para compartir (`rec.clip`): lo enseña ClipShare, no el aviso de siempre.
+ */
+export type RecResult = "saved" | "failed" | "unsupported" | "early" | "ready";
 
 /** Lo más que dura una toma (se corta sola): la grabación se guarda en memoria hasta el final. */
 export const REC_MAX_MS: Record<RecKind, number> = { cine: 90_000, clip: 30_000 };
@@ -37,6 +42,8 @@ export const rec = {
   want: null as RecKind | "stop" | null,
   /** Cómo acabó la última (el HUD lo enseña un momento). */
   last: null as { result: RecResult; n: number } | null,
+  /** El último clip, esperando a que quien lo grabó lo comparta o lo guarde (compartir pide su toque). */
+  clip: null as File | null,
 };
 
 let version = 0;
@@ -85,6 +92,40 @@ export function finishRec(result: RecResult) {
   rec.want = null;
   rec.last = { result, n: (rec.last?.n ?? 0) + 1 };
   bumpRec();
+}
+
+/** ¿Este navegador sabe mandar este archivo al menú de compartir del sistema? (el móvil, sobre todo) */
+export function canShareFile(file: File): boolean {
+  try {
+    return typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+  } catch {
+    return false;
+  }
+}
+
+/** Un clip terminado, para compartirlo o guardarlo (el anterior que no se usó se suelta). */
+export function offerClip(file: File) {
+  rec.clip = file;
+  finishRec("ready");
+}
+
+/** Ya se compartió, se guardó o se descartó: fuera de la memoria. */
+export function dropClip() {
+  if (!rec.clip) return;
+  rec.clip = null;
+  bumpRec();
+}
+
+/** Lo de siempre: el archivo a las descargas. */
+export function downloadFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 /** El primer formato que este navegador sabe grabar (MP4 se abre en cualquier sitio; WebM, casi). */

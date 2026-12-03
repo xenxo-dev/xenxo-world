@@ -27,7 +27,7 @@ export function modSetFlag(name: FlagName, open: boolean, note: string): Promise
   return authedApi<FlagsInfo>("PUT", "/mod/flags", { [name]: open, ...(note.trim() ? { note: note.trim() } : {}) });
 }
 
-export type StatEvent = "visit" | "enter" | "place" | "signup" | "project";
+export type StatEvent = "visit" | "enter" | "place" | "signup" | "project" | "return" | "race" | "clip";
 export interface StatRow {
   day: string;
   event: StatEvent;

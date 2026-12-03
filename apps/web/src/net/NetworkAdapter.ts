@@ -4,6 +4,7 @@
  * un servidor dedicado o WebTransport sin tocar nada más.
  */
 import { parseServerMessage, type ClientMessage, type ServerMessage } from "@xenxo/protocol";
+import { funnel, type FunnelSent } from "./funnel";
 
 export type ConnectionStatus = "idle" | "connecting" | "open" | "closed";
 
@@ -11,6 +12,8 @@ export interface NetworkAdapter {
   /**
    * `url`: dónde conectar si el chunk vive en otro servidor (lo da su pase); si no, aquí con el token.
    * `src`: la etiqueta del enlace por el que se llegó (net/campaign.ts), para el contador de entradas.
+   * Conectando aquí, el WebSocket lleva también lo que quede por contar del embudo (funnel.ts); a un
+   * distrito se llega con su pase, que ya lo llevó.
    */
   connect(chunkId: string, token: string, url?: string, src?: string | null): void;
   send(m: ClientMessage): void;
@@ -21,6 +24,8 @@ export interface NetworkAdapter {
 
 export class WebSocketAdapter implements NetworkAdapter {
   private ws: WebSocket | null = null;
+  /** Lo del embudo que va en este WebSocket: contado al abrirse, pendiente otra vez si no llega a abrirse. */
+  private funnelSent: FunnelSent | null = null;
   private msgFns = new Set<(m: ServerMessage) => void>();
   private statusFns = new Set<(s: ConnectionStatus) => void>();
 
@@ -33,11 +38,19 @@ export class WebSocketAdapter implements NetworkAdapter {
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       url.searchParams.set("token", token);
       if (src) url.searchParams.set("src", src);
+      this.funnelSent = funnel.attach(url);
     }
     this.emitStatus("connecting");
     const ws = new WebSocket(url);
-    ws.onopen = () => this.emitStatus("open");
-    ws.onclose = () => this.emitStatus("closed");
+    const sent = this.funnelSent;
+    ws.onopen = () => {
+      funnel.settle(sent, true);
+      this.emitStatus("open");
+    };
+    ws.onclose = () => {
+      funnel.settle(sent, false);
+      this.emitStatus("closed");
+    };
     ws.onmessage = (e) => {
       // Compatibilidad hacia delante: lo que no entendemos se ignora.
       const m = typeof e.data === "string" ? parseServerMessage(e.data) : null;
@@ -61,6 +74,9 @@ export class WebSocketAdapter implements NetworkAdapter {
   }
 
   close() {
+    // Si no llegó a abrirse, lo del embudo vuelve a esperar (si se abrió, ya está contado: no hace nada).
+    funnel.settle(this.funnelSent, false);
+    this.funnelSent = null;
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.close();

@@ -24,9 +24,14 @@ export type PlaceFlags = Pick<Flags, "chat" | "sandbox">;
 
 /**
  * visit: alguien abre la web (una vez por pestaña) · enter: entra al mundo · place: entra en un
- * lugar (la etiqueta es el lugar) · signup: cuenta nueva · project: proyecto publicado.
+ * lugar (la etiqueta es el lugar) · signup: cuenta nueva · project: proyecto publicado ·
+ * return: una visita de un navegador que ya vino otro día · race: la primera carrera terminada en un
+ * navegador · clip: un clip compartido. Los tres últimos los dice el navegador (net/funnel.ts de la
+ * web) en peticiones que ya hace; el servidor no sabe de quién.
  */
-export const STAT_EVENTS = ["visit", "enter", "place", "signup", "project"] as const;
+export const STAT_EVENTS = ["visit", "enter", "place", "signup", "project", "return", "race", "clip"] as const;
+/** Los clips que se cuentan de una vez (un número mayor se queda en este). */
+export const FUNNEL_MAX_CLIPS = 5;
 export type StatEvent = (typeof STAT_EVENTS)[number];
 export type StatItem = { event: StatEvent; tag: string; n: number };
 

@@ -6,22 +6,11 @@ import { useEffect } from "react";
 import { addAfterEffect, useThree } from "@react-three/fiber";
 import { placeName } from "../../i18n";
 import { world } from "../../net/world-store";
-import { bumpRec, CLIP_MAX_SIDE, finishRec, pickMime, rec, REC_MAX_MS, REC_START_MS, type RecKind } from "./recorder";
+import { bumpRec, canShareFile, CLIP_MAX_SIDE, downloadFile, finishRec, offerClip, pickMime, rec, REC_MAX_MS, REC_START_MS, type RecKind } from "./recorder";
 
 function stamp(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-}
-
-function save(blob: Blob, ext: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `xenxo-${stamp(new Date())}.${ext}`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 interface Take {
@@ -85,7 +74,12 @@ function start(src: HTMLCanvasElement, kind: RecKind, fps: number): Take | null 
     const blob = new Blob(chunks, { type: pick.mime.split(";")[0] });
     // Algún navegador dice que sabe un formato y luego no entrega nada: eso no es un vídeo.
     if (blob.size < 2048) return finishRec("failed");
-    save(blob, pick.ext);
+    const file = new File([blob], `xenxo-${stamp(new Date())}.${pick.ext}`, { type: blob.type });
+    // Un clip, donde se puede, va al menú de compartir del sistema (TikTok, Instagram, WhatsApp…).
+    // Compartir pide un toque de quien graba: lo ofrece el HUD (ClipShare). Si no, a las descargas,
+    // como las tomas del modo cine.
+    if (kind === "clip" && canShareFile(file)) return offerClip(file);
+    downloadFile(file, file.name);
     finishRec("saved");
   };
   recorder.start(1000);
