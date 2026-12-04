@@ -7,6 +7,7 @@ import { Component, type ReactNode } from "react";
 import { issueUrl, noteError } from "./errors";
 import { t } from "./i18n";
 import { splashDone } from "./splash";
+import { reloadingForUpdate } from "./stale";
 
 export class Crash extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -19,6 +20,8 @@ export class Crash extends Component<{ children: ReactNode }, { failed: boolean 
   }
   render() {
     if (!this.state.failed) return this.props.children;
+    // Se está recargando para coger la versión nueva (stale.ts): nada que enseñar.
+    if (reloadingForUpdate()) return null;
     return (
       <div role="alert" className="grid h-dvh w-full place-items-center bg-noche p-6 text-cal">
         <div className="max-w-sm rounded-2xl border border-cal/10 bg-noche-2/90 p-6 text-center">

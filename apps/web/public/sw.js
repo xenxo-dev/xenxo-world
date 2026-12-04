@@ -4,7 +4,9 @@
  *
  * - Páginas: primero la red (así las actualizaciones llegan al momento); sin red, la última copia.
  * - /assets/* (con hash, inmutables): primero la caché. No se borran al actualizar, para que una
- *   pestaña abierta con la versión anterior pueda seguir cargando sus trozos.
+ *   pestaña abierta con la versión anterior pueda seguir cargando sus trozos (los que no llegó a
+ *   pedir ya no están: entonces se recarga, src/stale.ts). Nunca se guarda la portada que contesta el
+ *   servidor a lo que no tiene.
  * - Texturas, cielo, animaciones, avatares de serie, mandos de la VR e iconos: la copia guardada al instante y se
  *   refresca por detrás.
  * Todo queda en el dispositivo de la persona; no hay datos personales en estas cachés.
@@ -35,8 +37,13 @@ async function trim(name) {
   for (let i = 0; i < extra; i++) await cache.delete(keys[i]);
 }
 
+// Lo que el servidor no tiene lo contesta con la portada (200 y HTML). Guardado bajo el nombre de un
+// trozo o de una textura, si ese nombre volviera en otro despliegue, se serviría la portada para siempre.
+const isFallback = (res) => (res.headers.get("content-type") || "").includes("text/html");
+
 async function put(name, req, res) {
   if (!res || !res.ok || res.type !== "basic") return;
+  if (name !== SHELL && isFallback(res)) return;
   const cache = await caches.open(name);
   await cache.put(req, res);
   await trim(name);
@@ -59,7 +66,7 @@ async function networkFirst(event) {
 
 async function cacheFirst(event, name) {
   const hit = await caches.match(event.request, { cacheName: name });
-  if (hit) return hit;
+  if (hit && !isFallback(hit)) return hit;
   const res = await fetch(event.request);
   event.waitUntil(put(name, event.request, res.clone()));
   return res;
@@ -71,7 +78,7 @@ async function staleWhileRevalidate(event, name) {
     event.waitUntil(put(name, event.request, res.clone()));
     return res;
   });
-  if (hit) {
+  if (hit && !isFallback(hit)) {
     event.waitUntil(fresh.catch(() => {}));
     return hit;
   }
