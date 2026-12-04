@@ -38,6 +38,8 @@ import { JamAdmin } from "./JamAdmin";
 import { MeetupAdmin } from "./Meetup";
 import { ModeratorsAdmin } from "./ModeratorsAdmin";
 import { NodesAdmin } from "./NodesAdmin";
+import { MusicAdmin } from "./MusicAdmin";
+import { music } from "../music/player";
 import { Moderation, useRoles } from "./Moderation";
 import { ModDistricts, MyDistrict } from "./District";
 import { ConnectedGames } from "./Games";
@@ -110,6 +112,19 @@ export function AccountSection(props: CustomizeProps) {
       {founder && (
         <Block title={t("nodes.title")}>
           <NodesAdmin />
+        </Block>
+      )}
+      {founder && (
+        <Block title={t("musicAdmin.title")}>
+          <MusicAdmin />
+        </Block>
+      )}
+      {user?.music_url && (
+        <Block title={t("music.title")}>
+          <p className="mb-3 text-sm text-soft">{t("music.member")}</p>
+          <Button variant="primary" onClick={music.open}>
+            {t("music.open")}
+          </Button>
         </Block>
       )}
 

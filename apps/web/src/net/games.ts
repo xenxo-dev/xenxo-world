@@ -135,3 +135,26 @@ export function modClearSandbox(district: string) {
 export function modReport(id: number, status: "actioned" | "dismissed", note: string) {
   return call("POST", `/mod/reports/${id}`, { status, note });
 }
+
+/* --- La música para un grupo cerrado (solo el fundador; music.ts del servidor) --- */
+
+export interface MusicAdmin {
+  app: { client_id: string; name: string; url: string | null } | null;
+  clients: { client_id: string; name: string; url: string | null }[];
+  members: { player_no: number | null; display_name: string; added_at: number }[];
+  max: number;
+}
+
+export function modMusic() {
+  return call<MusicAdmin>("GET", "/mod/music");
+}
+
+/** Qué cliente de «Entrar con xenxo» es la app de música (null: ninguno). */
+export function modSetMusicApp(clientId: string | null) {
+  return call<{ client_id: string | null }>("PUT", "/mod/music/app", { client_id: clientId });
+}
+
+/** Meter o sacar a alguien del grupo de la música por su número de jugador. */
+export function modSetMusicMember(playerNo: number, on: boolean) {
+  return call<{ player_no: number; member: boolean }>(on ? "PUT" : "DELETE", `/mod/music/members/${playerNo}`);
+}

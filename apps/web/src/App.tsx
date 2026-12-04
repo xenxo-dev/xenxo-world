@@ -26,6 +26,7 @@ import { completeGoogleReturn, refreshSession, useAccount } from "./net/account"
 import { DISTRICT_SPAWN, districtOf, parcelArrival, refreshDistricts } from "./net/districts";
 import { useWorldVersion, world } from "./net/world-store";
 import { Consent, pendingConsent } from "./panel/Consent";
+import { MusicPlayer } from "./music/MusicPlayer";
 import { Gate } from "./games/Gate";
 import { Player as GamePlayer } from "./games/Player";
 import { closeGame, openGame, useOpenGame } from "./games/state";
@@ -219,6 +220,9 @@ export function App() {
       {game?.stage === "play" && <GamePlayer open={game} />}
 
       {consent && <Consent request={consent.request} error={consent.error} onClose={() => setConsent(null)} />}
+
+      {/* La música del grupo cerrado: montada aquí sigue sonando al cambiar de lugar o volver al panel. */}
+      <MusicPlayer hidden={(inWorld && cineOn) || game?.stage === "play" || !!consent} />
 
       {!inWorld && (
         <Panel

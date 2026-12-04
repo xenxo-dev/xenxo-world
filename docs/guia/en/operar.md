@@ -93,6 +93,10 @@ Every change is recorded in the moderation log. Use them when something gets out
 
 Under *Account → Meetups* you announce a day and time to meet in the world (the square or an open district, and if you like a spot from its guide, such as `gp`, the Arcade Grand Prix grid). It shows on the home page with a countdown, in each viewer's time, with a button to add it to their calendar and, from a quarter of an hour before, another to go straight there. It can go with a jam (*Account → Jams*): the opening meetup and the jam are announced together. Nobody's attendance is stored. Cancelling one is recorded in the moderation log.
 
+### An app for a closed group (the music)
+
+If you have an app of your own that you want only for a few accounts (on xenxo.io, the music one), register it as a game under *Account → «Sign in with xenxo» in your game*, with its redirect address at `https://music.<your domain>/…`, and pick it under *Account → Music* (only the founder sees it). There you add and remove people by player number: only the group can sign in to that app, and whoever you remove can't any more (if they were already in, until their session in the app expires). The group gets it inside the world, in a player that keeps playing when they change places. The app has to allow being embedded in your site (`Content-Security-Policy: frame-ancestors 'self' https://<your domain>`) and protect itself with «Sign in with xenxo»: it's another service, with its own code and its own server. Who is in the group is personal data: it appears in their export and is deleted with their account.
+
 ## Updating
 
 Bring xenxo's changes into your repository (`git fetch upstream && git merge upstream/main`) and push: CI runs the tests and the deploy publishes. If you have districts on your server, run `update.sh` there afterwards.

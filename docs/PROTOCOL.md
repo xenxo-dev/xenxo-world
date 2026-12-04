@@ -438,6 +438,21 @@ Cuenta: `GET /me/games` · `POST /me/games { name, redirect_uris[], project_id? 
 `GET /me/connected` · `DELETE /me/connected/<client_id>` (retirar el permiso corta sus tokens al
 momento). SDK de navegador: `packages/sdk` (`https://xenxo.io/sdk/xenxo.mjs`).
 
+**Un cliente para un grupo cerrado: la música** (`apps/realtime/src/music.ts`). El fundador puede marcar uno
+de sus clientes como la app de música (la suya, en `music.<dominio>`, en su servidor) y elegir, por número
+de jugador, quién está en su grupo (él lo está siempre; como mucho 50 más). Con ese cliente, a quien no está
+en el grupo la pantalla de permiso le dice `not_in_group` (`GET /oidc/request/<id>`), y un sí no da código
+(la app recibe `error=access_denied`); y a quien sacan, un código ya dado no se cambia (`invalid_grant`) y
+`userinfo` deja de responder (401) al momento. Los demás clientes, igual que siempre. A quien está en el
+grupo, la sesión (`POST /me/session`, `GET /me`) le trae `music_url` (el origen de la primera dirección de
+vuelta de la app, con `/`) y la web le enseña el reproductor: la app incrustada (iframe aislado; la CSP ya
+admite `frame-src https:`), que sigue sonando al cambiar de lugar o volver al panel. Rutas, solo del
+fundador o de la clave de administración: `GET /mod/music` (`{ app, clients, members, max }`: qué app es,
+entre cuáles de sus clientes puede elegir y quién está) · `PUT /mod/music/app { client_id | null }` ·
+`PUT|DELETE /mod/music/members/<número de jugador>` (`no_player`, `founder`, `music_full`). Cada cambio
+queda en el registro de decisiones; el grupo va en la exportación (`music`), se borra con la cuenta y está
+en la copia (`music_members`, `music_app`). Si se borra el cliente, deja de haber app de música.
+
 Otras defensas: los flujos que se empiezan sin cuenta (passkey, Google, permisos) tienen topes de vivos;
 el `state` de «Entrar con Google» queda atado al navegador con una cookie `HttpOnly; Secure; SameSite=Lax`;
 un agente de parcela con la clave revocada no vuelve a entrar aunque su token no haya caducado.

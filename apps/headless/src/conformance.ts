@@ -3102,6 +3102,114 @@ await scenario("Entrar con xenxo: OpenID Connect con PKCE, consentimiento, sub p
   assert((await dev.call("DELETE", `/me/games/${g.data.client_id}`)).ok && (await dev.call("DELETE", `/me/games/${g2.data.client_id}`)).ok, "su autor sí");
 });
 
+await scenario("música para un grupo cerrado: el fundador elige qué cliente de «Entrar con xenxo» es la app de música y quién está en su grupo; a esa app solo entra el grupo (pantalla de permiso, código, token y userinfo), la sesión de los del grupo dice dónde está y sale en la exportación", async () => {
+  const someone = new Api(baseUrl);
+  await someone.register(`conf ${randomUUID().slice(0, 6)}`);
+  const nope = await someone.call("GET", "/mod/music");
+  assert(!nope.ok && nope.status === 403, "una cuenta cualquiera no ve el grupo de la música");
+  if (!adminKey) return console.log("    (sin XENXO_ADMIN_KEY: se omite el resto: el grupo lo lleva el fundador)");
+  const admin = new Api(baseUrl);
+  await admin.agentToken(adminKey);
+  const { createHash, randomBytes } = await import("node:crypto");
+  const b64u = (b: Buffer | Uint8Array) => Buffer.from(b).toString("base64url");
+  // La app de música es un cliente de «Entrar con xenxo» como cualquier juego.
+  const cb = "https://music.example/auth/callback";
+  const owner = new Api(baseUrl);
+  await owner.register(`conf ${randomUUID().slice(0, 6)}`);
+  const app = await owner.call<{ client_id: string }>("POST", "/me/games", { name: "Música de prueba", redirect_uris: [cb] });
+  assert(app.ok, `registrar la app: ${JSON.stringify(app)}`);
+  const other = await owner.call<{ client_id: string }>("POST", "/me/games", { name: "Otro juego", redirect_uris: ["https://juego.example/cb"] });
+  assert(other.ok, "otro cliente del mismo dueño");
+  const before = await admin.call<{ app: { client_id: string } | null }>("GET", "/mod/music");
+  assert(before.ok, `GET /mod/music: ${JSON.stringify(before)}`);
+  const previous = before.data.app?.client_id ?? null;
+  const set = await admin.call<{ client_id: string }>("PUT", "/mod/music/app", { client_id: app.data.client_id });
+  assert(set.ok && set.data.client_id === app.data.client_id, `marcar la app de música: ${JSON.stringify(set)}`);
+  try {
+    const view = await admin.call<{ app: { client_id: string; url: string | null } | null; members: { player_no: number }[] }>("GET", "/mod/music");
+    assert(view.ok && view.data.app?.client_id === app.data.client_id && view.data.app.url === "https://music.example", "el grupo dice qué app es y dónde está");
+    const member = new Api(baseUrl);
+    await member.register(`conf ${randomUUID().slice(0, 6)}`);
+    const outsider = new Api(baseUrl);
+    await outsider.register(`conf ${randomUUID().slice(0, 6)}`);
+    const me = await member.call<{ player_no: number }>("GET", "/me");
+    assert(me.ok && me.data.player_no != null, "su número de jugador");
+
+    const login = async (who: Api, clientId: string, redirect = cb) => {
+      const verifier = b64u(randomBytes(48));
+      const u = new URL("/oidc/authorize", baseUrl);
+      const params = { response_type: "code", client_id: clientId, redirect_uri: redirect, scope: "openid profile", state: b64u(randomBytes(12)), nonce: b64u(randomBytes(12)), code_challenge: b64u(createHash("sha256").update(verifier).digest()), code_challenge_method: "S256" };
+      for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+      const r = await fetch(u, { redirect: "manual" });
+      const req = new URL(r.headers.get("location") ?? "about:blank").searchParams.get("autorizar");
+      assert(!!req, "authorize lleva a la pantalla de permiso");
+      const info = await who.call<{ error?: string }>("GET", `/oidc/request/${req}`);
+      const d = await who.call<{ redirect: string }>("POST", `/oidc/request/${req}`, { approve: true });
+      assert(d.ok, `decidir: ${JSON.stringify(d)}`);
+      const back = new URL(d.data.redirect);
+      return { info: info.ok ? info.data : null, code: back.searchParams.get("code"), error: back.searchParams.get("error"), verifier, redirect };
+    };
+    const exchange = async (clientId: string, l: { code: string | null; verifier: string; redirect: string }) => {
+      const res = await fetch(new URL("/oidc/token", baseUrl), {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "authorization_code", code: l.code ?? "", redirect_uri: l.redirect, client_id: clientId, code_verifier: l.verifier }),
+      });
+      return { status: res.status, body: (await res.json()) as { access_token?: string; error?: string } };
+    };
+    const userinfo = async (token: string) => (await fetch(new URL("/oidc/userinfo", baseUrl), { headers: { Authorization: `Bearer ${token}` } })).status;
+
+    // Quien no está en el grupo: la pantalla de permiso se lo dice y la app no recibe código.
+    const no = await login(outsider, app.data.client_id);
+    assert(no.info?.error === "not_in_group", `la pantalla de permiso dice not_in_group: ${JSON.stringify(no.info)}`);
+    assert(!no.code && no.error === "access_denied", "la app recibe access_denied, sin código");
+    // Los demás clientes siguen libres para todos.
+    const free = await login(outsider, other.data.client_id, "https://juego.example/cb");
+    assert(!!free.code && !free.info?.error, "a cualquier otro juego se entra como siempre");
+    // Sin estar en el grupo, la sesión no dice dónde está la música.
+    const s0 = await member.call<{ user: { music_url?: string } }>("POST", "/me/session");
+    assert(s0.ok && s0.data.user.music_url === undefined, "sin grupo, la sesión no trae la música");
+
+    // Dentro del grupo: entra, cambia el código y userinfo responde; y su sesión trae dónde está la app.
+    const add = await admin.call<{ member: boolean }>("PUT", `/mod/music/members/${me.data.player_no}`);
+    assert(add.ok && add.data.member, `meterlo en el grupo: ${JSON.stringify(add)}`);
+    const unknown = await admin.call("PUT", "/mod/music/members/999999999");
+    assert(!unknown.ok && unknown.status === 404, "un número que no existe → 404");
+    const yes = await login(member, app.data.client_id);
+    assert(!!yes.code && !yes.info?.error, `los del grupo entran: ${JSON.stringify(yes)}`);
+    const tok = await exchange(app.data.client_id, yes);
+    assert(tok.status === 200 && !!tok.body.access_token, `el código se cambia por tokens: ${JSON.stringify(tok.body)}`);
+    assert((await userinfo(tok.body.access_token!)) === 200, "userinfo responde a los del grupo");
+    const s1 = await member.call<{ user: { music_url?: string } }>("POST", "/me/session");
+    assert(s1.ok && s1.data.user.music_url === "https://music.example/", `su sesión dice dónde está la música: ${JSON.stringify(s1.ok && s1.data.user.music_url)}`);
+    const exp = await member.call<{ music: { member: boolean; since: number | null } | null }>("GET", "/me/export");
+    assert(exp.ok && exp.data.music?.member === true && typeof exp.data.music.since === "number", "sale en su exportación");
+    const listed = await admin.call<{ members: { player_no: number }[] }>("GET", "/mod/music");
+    assert(listed.ok && listed.data.members.some((m) => m.player_no === me.data.player_no), "el fundador lo ve en la lista");
+
+    // Al sacarlo: su token deja de valer al momento, un código ya dado tampoco se cambia y su sesión ya no trae la música.
+    const pending = await login(member, app.data.client_id);
+    assert(!!pending.code, "un código pedido justo antes de sacarlo");
+    const del = await admin.call<{ member: boolean }>("DELETE", `/mod/music/members/${me.data.player_no}`);
+    assert(del.ok && !del.data.member, "sacarlo del grupo");
+    assert((await userinfo(tok.body.access_token!)) === 401, "su token deja de valer");
+    const late = await exchange(app.data.client_id, pending);
+    assert(late.status === 400 && late.body.error === "invalid_grant", "el código que ya tenía tampoco se cambia");
+    const s2 = await member.call<{ user: { music_url?: string } }>("POST", "/me/session");
+    assert(s2.ok && s2.data.user.music_url === undefined, "su sesión ya no trae la música");
+
+    // Si se borra el cliente, deja de ser la app de música.
+    await owner.call("DELETE", `/me/games/${app.data.client_id}`);
+    const gone = await admin.call<{ app: unknown }>("GET", "/mod/music");
+    assert(gone.ok && gone.data.app === null, "sin el cliente, no hay app de música");
+    for (const a of [member, outsider]) await a.call("DELETE", "/me");
+  } finally {
+    await admin.call("PUT", "/mod/music/app", { client_id: previous });
+    await owner.call("DELETE", "/me");
+    await someone.call("DELETE", "/me");
+  }
+});
+
 await scenario("juegos de fuera: ficha xenxo.json leída por el servidor, enlace /j/, revisión y moderación con motivos", async () => {
   const { createServer } = await import("node:http");
   const errOf = (r: { ok: boolean }) => (r.ok ? null : (r as unknown as { error: string }).error);

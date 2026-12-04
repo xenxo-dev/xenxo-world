@@ -6,13 +6,15 @@ import { input, onPhoto, setTouchCrouch, subscribeView, view } from "../world/in
 import { setAmbientSound, useAmbientSound } from "../world/ambient-audio";
 import { useWorldVersion, world } from "../net/world-store";
 import { ClipButton } from "./CineBar";
+import { MusicButton } from "../music/MusicPlayer";
 import { CrouchIcon, EyeIcon, hudIconButton, JumpIcon, PersonIcon, SoundIcon } from "./icons";
 
 const hudBox = "rounded-xl border border-cal/10 bg-noche/70 backdrop-blur";
 const small = "grid h-9 w-9 place-items-center rounded-lg text-[#f4f7ff] transition hover:bg-cal/10 hover:text-neon active:scale-95";
 
 /**
- * Arriba a la derecha: VR (si hay gafas), sonido, foto (P), clip de vídeo y pantalla completa (F).
+ * Arriba a la derecha: VR (si hay gafas), sonido, foto (P), clip de vídeo, la música (solo para su
+ * grupo) y pantalla completa (F).
  * El destello y el aviso de la foto también salen de aquí.
  */
 export function TopTools({ onVR }: { onVR: (() => void) | null }) {
@@ -67,6 +69,7 @@ export function TopTools({ onVR }: { onVR: (() => void) | null }) {
           <CameraIcon />
         </button>
         <ClipButton className={small} />
+        <MusicButton className={small} />
         {canFull && (
           <button
             title={`${t(full ? "tools.exitFullscreen" : "tools.fullscreen")} (F)`}

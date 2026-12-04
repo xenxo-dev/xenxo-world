@@ -66,6 +66,8 @@ export const BACKUP_TABLES = [
   "jams", "jam_entries", "jam_votes", "meetups",
   // Amigos (friends.ts). El último lugar de cada uno (`presence`) no: dura 24 h y una copia vieja no sirve.
   "friends", "friend_requests",
+  // La música para un grupo cerrado (music.ts): quién está y qué app es.
+  "music_members", "music_app",
   "nodes", "chunk_hosts",
   "stats",
 ] as const;

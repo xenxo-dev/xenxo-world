@@ -28,6 +28,8 @@ export interface User {
   presence_hidden?: number;
   /** Sus insignias (ids separados por comas): de ellas salen los colores del coche (world/vehicle/paint-pref.ts). */
   badge_ids?: string | null;
+  /** Si está en el grupo de la música (music.ts del servidor): dónde está la app, para el reproductor. */
+  music_url?: string;
 }
 
 export interface Project {

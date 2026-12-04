@@ -1952,6 +1952,21 @@ const worker = {
         if (path === "/mod/stats" && req.method === "GET") return json(await dir.statsOf(url.searchParams.get("days")), 200, { ...h, "Cache-Control": "no-store" });
         if (path === "/mod/queue" && req.method === "GET") return json(await dir.moderationQueue(), 200, { ...h, "Cache-Control": "no-store" });
         if (path === "/mod/log" && req.method === "GET") return json({ log: await dir.moderationLog() }, 200, { ...h, "Cache-Control": "no-store" });
+        // La música para un grupo cerrado (music.ts): la lleva el fundador (o la clave de administración).
+        if (path === "/mod/music" || path.startsWith("/mod/music/")) {
+          if (!isAdmin && !(await dir.isFounder(uid))) return json({ error: "forbidden", message: "el grupo de la música lo lleva el fundador" }, 403, h);
+          if (path === "/mod/music" && req.method === "GET") return json(await dir.musicAdmin(uid), 200, { ...h, "Cache-Control": "no-store" });
+          if (path === "/mod/music/app" && req.method === "PUT") {
+            const b = await readJson(req);
+            const r = await dir.setMusicApp(modId, uid, isAdmin, b.client_id ?? null);
+            return r.ok ? json(r.data, 200, h) : failure(r, h);
+          }
+          const mm = path.match(/^\/mod\/music\/members\/(\d{1,9})$/);
+          if (mm && (req.method === "PUT" || req.method === "DELETE")) {
+            const r = await dir.setMusicMember(modId, mm[1], req.method === "PUT");
+            return r.ok ? json(r.data, 200, h) : failure(r, h);
+          }
+        }
         // Quién modera: lo ve moderación; nombrar y retirar, solo el fundador (o la clave de administración).
         if (path === "/mod/moderators" && req.method === "GET") return json({ moderators: await dir.listModerators() }, 200, { ...h, "Cache-Control": "no-store" });
         const modr = path.match(/^\/mod\/moderators\/(\d{1,9})$/);

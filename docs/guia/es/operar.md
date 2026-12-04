@@ -93,6 +93,10 @@ En *Cuenta → Moderación → Visitas* hay totales por día: visitas, entradas 
 
 En *Cuenta → Quedadas* anuncias un día y una hora para verse en el mundo (la plaza o un distrito abierto, y si quieres un sitio de su guía, como `gp`, la parrilla del Gran Premio de Arcade). Sale en la portada con cuenta atrás, en la hora de quien mira, con un botón para añadirla a su calendario y, desde un cuarto de hora antes, otro para entrar justo allí. Puede ir con una jam (*Cuenta → Jams*): la quedada de apertura y la jam se anuncian juntas. No se guarda quién va. Cancelar una queda en el registro de moderación.
 
+### Una app para un grupo cerrado (la música)
+
+Si tienes una app tuya que quieres solo para unas cuantas cuentas (en xenxo.io, la de música), regístrala como un juego en *Cuenta → «Entrar con xenxo» en tu juego*, con su dirección de vuelta en `https://music.<tu dominio>/…`, y elígela en *Cuenta → Música* (solo la ve el fundador). Ahí metes y sacas a la gente por su número de jugador: a esa app solo entra el grupo y, a quien sacas, ya no le deja entrar (si ya estaba dentro, hasta que le caduque la sesión en la app). A los del grupo les sale dentro del mundo, en un reproductor que sigue sonando al cambiar de lugar. La app tiene que dejarse incrustar en tu web (`Content-Security-Policy: frame-ancestors 'self' https://<tu dominio>`) y protegerse sola con «Entrar con xenxo»: es otro servicio, con su propio código y su propio servidor. Quién está en el grupo es un dato de la gente: sale en su exportación y se borra con su cuenta.
+
 ## Actualizar
 
 Trae los cambios de xenxo a tu repositorio (`git fetch upstream && git merge upstream/main`) y empuja: el CI pasa las pruebas y el despliegue publica. Si tienes distritos en tu servidor, después ejecuta allí `update.sh`.

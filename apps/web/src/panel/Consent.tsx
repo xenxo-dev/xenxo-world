@@ -139,7 +139,7 @@ export function Consent({
         {!problem && info?.error && (
           <>
             <h2 id="consent-title" className="display text-lg font-semibold text-cal">
-              {t("consent.errorTitle", { game: info.client.name })}
+              {t(info.error === "not_in_group" ? "consent.closedTitle" : "consent.errorTitle", { game: info.client.name })}
             </h2>
             <Notice tone="error">{errorText({ code: info.error })}</Notice>
             <p className="mt-3 text-sm text-cal/60">{t("consent.errorBack", { host: info.client.host })}</p>

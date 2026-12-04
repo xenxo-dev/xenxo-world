@@ -39,6 +39,7 @@ import type { DistrictSubmission } from "@xenxo/protocol";
 import { BADGES, badgeInfo } from "./badges";
 import { MEETUP_MAX_OPEN, MEETUP_SCHEMA, readMeetup, type Meetup } from "./meetups";
 import { Friends, FRIENDS_SCHEMA, type FriendsView, type FriendState } from "./friends";
+import { MAX_MUSIC_MEMBERS, Music, MUSIC_SCHEMA, musicOrigin, type MusicMember } from "./music";
 import { badJamDates, JAM_SCHEMA, jamPhase, jamRanking, jamText, jamTime, MAX_ENTRIES_PER_USER, validJamSlug, type Jam, type JamResult } from "./jam";
 import type { GameManifest } from "@xenxo/protocol";
 import {
@@ -142,6 +143,8 @@ export type UserRow = {
   friends_in?: number;
   /** Sus insignias (ids separados por comas): de ellas salen los colores del coche (`Principal.cp`). */
   badge_ids?: string | null;
+  /** Si está en el grupo de la música (music.ts) y hay app: dónde está, para el reproductor de la web. */
+  music_url?: string;
 };
 
 export type PublicProject = {
@@ -291,6 +294,8 @@ export class Directory extends DurableObject<Env> {
     this.sql.exec(MEETUP_SCHEMA);
     // Amigos (friends.ts): parejas, peticiones y el último lugar de quien tiene amigos.
     this.sql.exec(FRIENDS_SCHEMA);
+    // La música para un grupo cerrado (music.ts): quién está y qué cliente de «Entrar con xenxo» es la app.
+    this.sql.exec(MUSIC_SCHEMA);
     // Insignias de las actividades (badges.ts): las comprueba el Worker con los distritos.
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS badges (user_id TEXT NOT NULL, badge_id TEXT NOT NULL, earned_at INTEGER NOT NULL, PRIMARY KEY (user_id, badge_id));
@@ -844,18 +849,24 @@ export class Directory extends DurableObject<Env> {
   /* ---------------------------------------------------------------- */
 
   user(id: string): UserRow | null {
-    return (
-      this.sql
-        .exec<UserRow>(
-          `SELECT id, display_name, avatar_hash, avatar_format, created_at, player_no, session_epoch, weapons, presence_hidden,
-             (SELECT COUNT(*) FROM friends WHERE a = users.id OR b = users.id) AS friends_n,
-             (SELECT COUNT(*) FROM friend_requests WHERE to_id = users.id AND status = 'pending') AS friends_in,
-             (SELECT group_concat(badge_id) FROM badges WHERE user_id = users.id) AS badge_ids
-           FROM users WHERE id = ?`,
-          id,
-        )
-        .toArray()[0] ?? null
-    );
+    const founder = (this.env.FOUNDER_USER_ID ?? "").replace(/^usr_/, "").trim();
+    const r = this.sql
+      .exec<UserRow & { music_redirect: string | null }>(
+        `SELECT id, display_name, avatar_hash, avatar_format, created_at, player_no, session_epoch, weapons, presence_hidden,
+           (SELECT COUNT(*) FROM friends WHERE a = users.id OR b = users.id) AS friends_n,
+           (SELECT COUNT(*) FROM friend_requests WHERE to_id = users.id AND status = 'pending') AS friends_in,
+           (SELECT group_concat(badge_id) FROM badges WHERE user_id = users.id) AS badge_ids,
+           (SELECT c.redirect_uris FROM music_app m JOIN oidc_clients c ON c.client_id = m.client_id AND c.status = 'active'
+             WHERE m.id = 1 AND (users.id = ? OR EXISTS (SELECT 1 FROM music_members WHERE user_id = users.id))) AS music_redirect
+         FROM users WHERE id = ?`,
+        founder,
+        id,
+      )
+      .toArray()[0];
+    if (!r) return null;
+    const { music_redirect, ...u } = r;
+    const origin = music_redirect ? musicOrigin(music_redirect) : null;
+    return origin ? { ...u, music_url: `${origin}/` } : u;
   }
 
   /** Cierra todas las sesiones de la cuenta (sube su versión: las anteriores ya no se renuevan). */
@@ -1128,6 +1139,8 @@ export class Directory extends DurableObject<Env> {
       community_district: this.myDistrict(id),
       // Amigos: con quién, las peticiones y el último lugar en el que entraste (si tienes amigos).
       friends: this.friends.exportOf(id),
+      // Si estás en el grupo de la música y desde cuándo.
+      music: this.music.exportOf(id),
     });
   }
 
@@ -1175,6 +1188,7 @@ export class Directory extends DurableObject<Env> {
       this.sql.exec("DELETE FROM badges WHERE user_id = ?", id);
       this.sql.exec("DELETE FROM badge_checks WHERE user_id = ?", id);
       this.friends.purge(id);
+      this.music.purge(id);
       this.sql.exec("DELETE FROM users WHERE id = ?", id);
     });
     return ok({ orphanHashes, projects, agents, community });
@@ -2012,6 +2026,72 @@ export class Directory extends DurableObject<Env> {
     return null;
   }
 
+  /* --- La música para un grupo cerrado (music.ts) ----------------------------------------------- */
+
+  private musicDb: Music | null = null;
+  private get music(): Music {
+    return (this.musicDb ??= new Music(this.sql, () => (this.env.FOUNDER_USER_ID ?? "").replace(/^usr_/, "").trim()));
+  }
+
+  /**
+   * Lo que ve el fundador en Cuenta → Música: qué app es (y entre cuáles de sus clientes de «Entrar
+   * con xenxo» puede elegir) y quién está en el grupo. Sin fundador configurado (en local), los
+   * clientes de quien lo pide.
+   */
+  musicAdmin(actorUserId: string | null): {
+    app: { client_id: string; name: string; url: string | null } | null;
+    clients: { client_id: string; name: string; url: string | null }[];
+    members: MusicMember[];
+    max: number;
+  } {
+    const founder = (this.env.FOUNDER_USER_ID ?? "").replace(/^usr_/, "").trim();
+    const owner = founder || actorUserId;
+    const app = this.music.client();
+    const view = (c: { client_id: string; name: string; redirect_uris: string | string[] }) => ({
+      client_id: c.client_id,
+      name: c.name,
+      url: musicOrigin(typeof c.redirect_uris === "string" ? c.redirect_uris : JSON.stringify(c.redirect_uris)),
+    });
+    return {
+      app: app ? view(app) : null,
+      clients: owner ? this.clientsOf(owner).map(view) : [],
+      members: this.music.members(),
+      max: MAX_MUSIC_MEMBERS,
+    };
+  }
+
+  /**
+   * Elige qué cliente de «Entrar con xenxo» es la app de música (o ninguno). El fundador, solo uno de
+   * los suyos; la clave de administración, cualquiera activo. Queda en el registro.
+   */
+  setMusicApp(actor: string, actorUserId: string | null, admin: boolean, clientId: unknown): Result<{ client_id: string | null }> {
+    if (clientId === null || clientId === "") {
+      this.music.setClient(null, Date.now());
+      this.logDecision(actor, "music_app_off", "client", "-", null);
+      return ok({ client_id: null });
+    }
+    const c = this.client(clientId);
+    const founder = (this.env.FOUNDER_USER_ID ?? "").replace(/^usr_/, "").trim();
+    if (!c || (!admin && c.user_id !== (founder || actorUserId))) return fail(404, "not_found", "ese cliente de «Entrar con xenxo» no es tuyo");
+    this.music.setClient(c.client_id, Date.now());
+    this.logDecision(actor, "music_app", "client", c.client_id, null);
+    return ok({ client_id: c.client_id });
+  }
+
+  /** Mete o saca a alguien del grupo de la música por su número de jugador. Queda en el registro. */
+  setMusicMember(actor: string, rawNo: unknown, on: boolean): Result<{ player_no: number; member: boolean }> {
+    const no = Number(rawNo);
+    if (!Number.isInteger(no) || no < 0) return fail(400, "bad_player", "di el número de jugador");
+    const u = this.sql.exec<{ id: string }>("SELECT id FROM users WHERE player_no = ?", no).toArray()[0];
+    if (!u) return fail(404, "no_player", "no hay nadie con ese número");
+    if (this.isFounder(u.id)) return fail(400, "founder", "el fundador está siempre en el grupo");
+    if (on) {
+      if (this.music.add(u.id, Date.now()) === "full") return fail(409, "music_full", `el grupo ya tiene ${MAX_MUSIC_MEMBERS} cuentas`);
+    } else this.music.remove(u.id);
+    this.logDecision(actor, on ? "music_add" : "music_remove", "user", `#${no}`, null);
+    return ok({ player_no: no, member: on });
+  }
+
   /* --- Amigos (friends.ts) -------------------------------------------------------------------- */
 
   private friendsDb: Friends | null = null;
@@ -2378,6 +2458,7 @@ export class Directory extends DurableObject<Env> {
     const n = this.sql.exec("DELETE FROM oidc_clients WHERE client_id = ? AND user_id = ?", clientId, userId).rowsWritten;
     if (!n) return fail(404, "not_found", "ese juego no es tuyo");
     this.sql.exec("DELETE FROM oidc_grants WHERE client_id = ?", clientId);
+    this.music.forgetClient(clientId);
     this.sql.exec("DELETE FROM oidc_pending WHERE json_extract(data, '$.client_id') = ?", clientId);
     return ok({ deleted: true });
   }
@@ -2466,6 +2547,10 @@ export class Directory extends DurableObject<Env> {
     const client = { name: c.name, owner: owner ? `${owner.display_name}${owner.player_no != null ? ` #${owner.player_no}` : ""}` : "?", host: new URL(r.redirect_uri).host };
     const embedded = r.response_mode === "web_message";
     if (r.error) return ok({ client, scopes: [], granted: false, prompt: null, embedded, error: r.error, message: r.message });
+    // La app de música solo es para su grupo (music.ts): a quien no está se le dice, sin preguntar nada.
+    if (userId && !this.music.allowed(userId, r.client_id)) {
+      return ok({ client, scopes: [], granted: false, prompt: null, embedded, error: "not_in_group", message: "esta app es solo para un grupo cerrado" });
+    }
     const scopes = r.scopes ?? [];
     // Entrar sin preguntar solo si ya lo permitió y lo usó hace poco; si no, un clic otra vez.
     const granted = userId ? this.grantCovers(userId, r.client_id, scopes, Date.now() - SILENT_GRANT_MS) : false;
@@ -2505,6 +2590,9 @@ export class Directory extends DurableObject<Env> {
     if (!this.client(r.client_id) || !this.user(userId)) return fail(404, "invalid_client", "ese juego ya no está registrado");
     if (!approve) {
       return ok(respond({ error: "access_denied", error_description: "la persona no dio permiso", state: r.state ?? undefined, iss: issuer }));
+    }
+    if (!this.music.allowed(userId, r.client_id)) {
+      return ok(respond({ error: "access_denied", error_description: "esta app es solo para un grupo cerrado", state: r.state ?? undefined, iss: issuer }));
     }
     const now = Date.now();
     this.sql.exec(
@@ -2556,6 +2644,7 @@ export class Directory extends DurableObject<Env> {
     if (body.client_id !== c.client_id || body.redirect_uri !== c.redirect_uri) return bad("invalid_grant", "el código no es de este juego o de esta dirección");
     if (!validVerifier(body.code_verifier) || (await sha256b64url(body.code_verifier)) !== c.code_challenge) return bad("invalid_grant", "el code_verifier no coincide (PKCE)");
     if (!this.client(c.client_id) || !this.grantCovers(c.user_id, c.client_id, c.scopes)) return bad("invalid_grant", "el permiso ya no existe");
+    if (!this.music.allowed(c.user_id, c.client_id)) return bad("invalid_grant", "ya no está en el grupo de esta app");
     const claims = await this.claims(c.user_id, c.client_id, c.scopes, issuer);
     if (!claims) return bad("invalid_grant", "la cuenta ya no existe");
     const now = Math.floor(Date.now() / 1000);
@@ -2578,6 +2667,7 @@ export class Directory extends DurableObject<Env> {
     if (!accessToken.startsWith("xa_")) return null;
     const a = this.pending<{ user_id: string; client_id: string; scopes: string[] }>(await sha256b64url(accessToken), "access");
     if (!a || !this.client(a.client_id) || !this.grantCovers(a.user_id, a.client_id, a.scopes)) return null;
+    if (!this.music.allowed(a.user_id, a.client_id)) return null;
     return this.claims(a.user_id, a.client_id, a.scopes, issuer);
   }
 

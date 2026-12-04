@@ -169,6 +169,17 @@ export function SoundIcon({ on }: { on: boolean }) {
   );
 }
 
+/** Nota musical (la música del grupo cerrado). */
+export function MusicIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg aria-hidden className={className} {...svg}>
+      <path d="M9 18V5.5l11-2.5v12.5" />
+      <circle cx="6.5" cy="18" r="2.5" />
+      <circle cx="17.5" cy="15.5" r="2.5" />
+    </svg>
+  );
+}
+
 /** Bandera (denunciar). */
 export function FlagIcon() {
   return (
