@@ -3,6 +3,7 @@
  * se guarda para volver a editarla; el VRM que se sube se monta a partir de ella.
  */
 import type { Kit, PartCat } from "./kit";
+import type { LpRecipe } from "./lowpoly/recipe";
 
 /** Dónde viaja la receta dentro del VRM (`extras` de la raíz del glTF). */
 export const RECIPE_KEY = "xenxo:funda";
@@ -229,8 +230,11 @@ const unit = (x: unknown) => Math.max(0, Math.min(1, num(x, 0)));
 const clamp = (x: number) => Math.max(-1, Math.min(1, Number.isFinite(x) ? x : 0));
 const hex = (s: unknown) => (typeof s === "string" && /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : null);
 
-/** La receta de una funda (si la tiene), leída del JSON del GLB. */
-export function recipeInGlb(bytes: Uint8Array): Recipe | null {
+/**
+ * La receta de una funda (si la tiene), leída del JSON del GLB: la de MakeHuman o la low-poly
+ * (`style: "lp"`, fundas/lowpoly/recipe.ts).
+ */
+export function recipeInGlb(bytes: Uint8Array): Recipe | LpRecipe | null {
   if (bytes.length < 20) return null;
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (dv.getUint32(0, true) !== 0x46546c67) return null;
@@ -238,7 +242,7 @@ export function recipeInGlb(bytes: Uint8Array): Recipe | null {
   if (dv.getUint32(16, true) !== 0x4e4f534a || 20 + len > bytes.length) return null;
   try {
     const json = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + len))) as { extras?: Record<string, unknown> };
-    const r = json.extras?.[RECIPE_KEY] as Recipe | undefined;
+    const r = json.extras?.[RECIPE_KEY] as Recipe | LpRecipe | undefined;
     return r && typeof r === "object" && r.v === 1 ? r : null;
   } catch {
     return null;

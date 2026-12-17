@@ -1,0 +1,77 @@
+{
+  "leido": "2026-12-17",
+  "fuente": "bench/xen_toon/reparto_lp2.py",
+  "cast": {
+    "abuela": {
+      "piel": "#e7b6a0",
+      "camisa": "#a273b1",
+      "camisa2": "#895999",
+      "pantalon": "#818195",
+      "pelo": "mono",
+      "pelo_color": "#c5c4d4",
+      "gafas": "redondas",
+      "alto": 0.92,
+      "rebeca": true,
+      "zapato": "#bc6f8b",
+      "cara_ancha": 1.02,
+      "barriga": 0.12,
+      "nariz": 1.05
+    },
+    "estafador": {
+      "piel": "#deaf93",
+      "camisa": "#e7e2d4",
+      "pantalon": "#866f55",
+      "traje": "#a2845d",
+      "pelo": "engominado",
+      "pelo_color": "#353035",
+      "gafas": "sol",
+      "bigote": true,
+      "alto": 1.04,
+      "cara_ancha": 0.95,
+      "nariz": 1.25,
+      "zapato": "#453530"
+    },
+    "cunado": {
+      "piel": "#eab697",
+      "camisa": "#dd4d4d",
+      "camisa2": "#bc353c",
+      "pantalon": "#6f89b6",
+      "pelo": "corto",
+      "pelo_color": "#6c523c",
+      "gafas": "en_la_cabeza",
+      "perilla": true,
+      "barriga": 0.42,
+      "cuello_polo": true,
+      "manga_corta": true,
+      "alto": 1.02,
+      "zapato": "#eaeaed",
+      "nariz": 1.1
+    },
+    "paqui": {
+      "piel": "#efbca4",
+      "camisa": "#50bcbf",
+      "camisa2": "#f9adce",
+      "pantalon": "#e7cbbc",
+      "media": "#ddbcaa",
+      "pelo": "rulos",
+      "pelo_color": "#bc693f",
+      "alto": 0.96,
+      "bata": true,
+      "barriga": 0.22,
+      "cara_ancha": 1.06,
+      "zapato": "#f9adce",
+      "nariz": 0.9,
+      "ancho": 1.05
+    }
+  },
+  "codigo": {
+    "def persona": "a8a664e54ba658a8",
+    "persona: inicio": "2958e41e3326c345",
+    "persona: la cabeza": "f586ab2187039ad7",
+    "persona: el pelo": "d2c2215a9538581d",
+    "persona: las gafas": "e7231948fca84a77",
+    "persona: el cuerpo": "f56e97226e6d9620",
+    "persona: brazos y piernas": "4375fa60c7d5734b",
+    "def juntar": "4176aba74330cbd1"
+  }
+}

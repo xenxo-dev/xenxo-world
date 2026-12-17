@@ -27,6 +27,7 @@
  * cosa en cada momento.
  */
 import type { Hand } from "./gestures";
+import { mouthsOf, type Mouth } from "./mouth";
 
 export type V3 = [number, number, number];
 
@@ -227,7 +228,8 @@ export interface SayPlan {
   keys: [Key[], Key[]];
   frases: Frase[];
   beats: { t: number; pos: Form; amp: number }[];
-  words: { s: number; e: number; beat: boolean }[];
+  /** Cada palabra: cuándo suena, si lleva golpe y sus bocas (mouth.ts: la boca de los VRM que la mueven). */
+  words: { s: number; e: number; beat: boolean; m: Mouth[] }[];
 }
 
 /** Un generador sencillo y determinista (mulberry32): la misma id, las mismas variantes en todos los clientes. */
@@ -355,7 +357,7 @@ export function planSay(text: string, seed: number): SayPlan {
     keys,
     frases,
     beats,
-    words: words.map((w) => ({ s: w.s, e: w.e, beat: beatW.has(w) })),
+    words: words.map((w) => ({ s: w.s, e: w.e, beat: beatW.has(w), m: mouthsOf(w.w) })),
   };
 }
 

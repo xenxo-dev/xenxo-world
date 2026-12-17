@@ -1,15 +1,18 @@
 /**
  * La funda en movimiento, dentro del configurador. Se monta con su esqueleto en pose T (la misma que
- * se exporta: three.ts → buildSkinned), se arma un VRM en memoria (sin exportar ni volver a cargar) y
+ * se exporta: three.ts → buildSkinned, o lowpoly/three.ts → lpObjects), se arma un VRM en memoria (sin exportar ni volver a cargar) y
  * se anima con lo mismo que en el mundo (world/animation.ts): reposo, andar, trotar, correr, saltar,
  * los gestos y la guardia con sus golpes. Así se ve cómo se moverá esa funda antes de guardarla.
  */
 import * as THREE from "three";
-import { VRM, VRMHumanoid, type VRM1Meta, type VRMHumanBones } from "@pixiv/three-vrm";
+import { VRM, VRMExpression, VRMExpressionManager, VRMExpressionTextureTransformBind, VRMHumanoid, type VRM1Meta, type VRMHumanBones } from "@pixiv/three-vrm";
 import { VrmAnimator } from "../world/animation";
 import { addSprings, SKIRT_STANCE, springBodyOf } from "../world/springs";
 import type { Recipe } from "./recipe";
 import { buildSkinned, kitData } from "./three";
+import { isLp, type LpRecipe } from "./lowpoly/recipe";
+import { lpObjects, disposeLp } from "./lowpoly/three";
+import { cellOffset, EYE_CELLS } from "./lowpoly/faces";
 
 /** Lo que se puede ver hacer a la funda. */
 export type Act = "idle" | "walk" | "jog" | "sprint" | "jump" | "dance" | "wave" | "clap" | "gestures" | "fight";
@@ -61,18 +64,39 @@ export interface MovingFunda {
   dispose(): void;
 }
 
-export async function buildMoving(r: Recipe): Promise<MovingFunda> {
-  const { kit } = await kitData();
-  const { root, bones, meshes } = await buildSkinned(r);
+export async function buildMoving(r: Recipe | LpRecipe): Promise<MovingFunda> {
   const humanBones: Record<string, { node: THREE.Object3D }> = {};
-  kit.rig.bones.forEach((b, i) => {
-    const name = kit.humanoid[b.name];
-    if (name) humanBones[name] = { node: bones[i]! };
-  });
+  let root: THREE.Group, meshes: THREE.SkinnedMesh[];
+  let expressionManager: VRMExpressionManager | undefined;
+  let lp = false;
+  if (isLp(r)) {
+    // La low-poly: sus huesos ya se llaman como en VRM, y parpadea como en el mundo.
+    const o = lpObjects(r);
+    root = o.root;
+    meshes = o.meshes;
+    lp = true;
+    for (const b of o.bones) humanBones[b.name] = { node: b };
+    if (o.eyes) {
+      expressionManager = new VRMExpressionManager();
+      const blink = new VRMExpression("blink");
+      blink.isBinary = true;
+      blink.addBind(new VRMExpressionTextureTransformBind({ material: o.eyes, scale: new THREE.Vector2(1, 1), offset: new THREE.Vector2(...cellOffset(EYE_CELLS.blink)) }));
+      expressionManager.registerExpression(blink);
+    }
+  } else {
+    const { kit } = await kitData();
+    const s = await buildSkinned(r);
+    root = s.root;
+    meshes = s.meshes;
+    kit.rig.bones.forEach((b, i) => {
+      const name = kit.humanoid[b.name];
+      if (name) humanBones[name] = { node: s.bones[i]! };
+    });
+  }
   const humanoid = new VRMHumanoid(humanBones as unknown as VRMHumanBones);
   root.add(humanoid.normalizedHumanBonesRoot);
   const meta: VRM1Meta = { metaVersion: "1", name: "funda", authors: ["xenxo.io"], licenseUrl: "https://vrm.dev/licenses/1.0/" };
-  const vrm = new VRM({ scene: root, meta, humanoid });
+  const vrm = new VRM({ scene: root, meta, humanoid, expressionManager });
   // Recorte con una esfera holgada (cabe cualquier gesto), como los personajes del mundo.
   for (const m of meshes) {
     m.geometry.computeBoundingBox();
@@ -92,6 +116,7 @@ export async function buildMoving(r: Recipe): Promise<MovingFunda> {
   if (springs?.cloth) animator.narrow = SKIRT_STANCE;
   let t = 0;
   let last: Act | null = null;
+  let blinkIn = 1.5, blinkT = -1;
   return {
     root,
     ready: () => animator.ready,
@@ -119,12 +144,27 @@ export async function buildMoving(r: Recipe): Promise<MovingFunda> {
         for (const [name, from, to] of seq.steps) if (u >= from && u < to) emote = name;
       }
       animator.update(dt, SPEED[act] ?? 0, airborne, emote, act === "fight");
+      // Parpadeo cada pocos segundos (como world/avatar-model.ts).
+      if (expressionManager) {
+        blinkIn -= dt;
+        if (blinkIn <= 0 && blinkT < 0) blinkT = 0;
+        if (blinkT >= 0) {
+          blinkT += dt;
+          expressionManager.setValue("blink", Math.sin(Math.min(1, blinkT / 0.15) * Math.PI));
+          if (blinkT > 0.15) {
+            blinkT = -1;
+            blinkIn = 2 + Math.random() * 3;
+            expressionManager.setValue("blink", 0);
+          }
+        }
+      }
       vrm.update(dt);
       springs?.update(dt);
     },
     dispose() {
       animator.dispose();
       root.removeFromParent();
+      if (lp) return disposeLp(root);
       for (const m of meshes) {
         m.geometry.dispose();
         (m.material as THREE.Material).dispose(); // las texturas quedan en su caché (three.ts, paint.ts)

@@ -14,6 +14,7 @@ import type { Rig } from "./people/rig";
 import type { Motion } from "./motion";
 import { graphics } from "./graphics";
 import { addSprings, SKIRT_STANCE, springBodyOf } from "./springs";
+import { mouthAt, VISEMES, type Mouth } from "./people/mouth";
 
 export const AVATAR_HEIGHT = 1.75;
 
@@ -217,19 +218,24 @@ function fromVrm(vrm: VRM, scene: THREE.Group, decor: boolean): LoadedAvatar {
   const phone = attachPhone(vrm, animator.rig, vrm.scene.getWorldScale(new THREE.Vector3()).x);
   let blinkIn = 2 + Math.random() * 3;
   let blinkT = -1;
+  // La boca al hablar en el chat (people/mouth.ts), si el VRM trae las vocales (las fundas low-poly,
+  // los de VRoid…). Solo se toca cuando cambia.
+  const emx = vrm.expressionManager;
+  const talks = !!emx && VISEMES.every((v) => emx.getExpression(v));
+  let mouthNow: Mouth | null = null;
 
   return {
     object,
     update: (dt, m, view) => {
+      // Lo que dice en el chat (people/talk.ts), solo cerca de la cámara (`FEATURES.talk`; la gente de decorado, algo menos).
+      let say = m.say ?? null;
+      if (say) {
+        const range = graphics.features.talk * (decor ? 0.6 : 1);
+        if (range <= 0) say = null;
+        else if (view && object.getWorldPosition(_talkAt).distanceToSquared(view) > range * range) say = null;
+      }
       if (animator.ready) {
         if (m.fx) m.fx.rig = animator.rig;
-        // Lo que dice en el chat (people/talk.ts), solo cerca de la cámara (`FEATURES.talk`; la gente de decorado, algo menos).
-        let say = m.say ?? null;
-        if (say) {
-          const range = graphics.features.talk * (decor ? 0.6 : 1);
-          if (range <= 0) say = null;
-          else if (view && object.getWorldPosition(_talkAt).distanceToSquared(view) > range * range) say = null;
-        }
         animator.update(dt, m.speed, m.airborne, m.pk ?? m.emote, !!m.fight, m.fx, m.gesture, m.pk ? m.pkP : undefined, m.vy, m.emoteAt, say);
       } else {
         // Respaldo: paso procedural sencillo hasta que cargan los clips.
@@ -244,6 +250,13 @@ function fromVrm(vrm: VRM, scene: THREE.Group, decor: boolean): LoadedAvatar {
         if (b.hips) b.hips.position.y = hipsY + Math.abs(Math.cos(m.phase)) * 0.025 * k;
       }
 
+      if (talks) {
+        const now = say ? mouthAt(say.plan.words, say.t) : null;
+        if (now !== mouthNow) {
+          for (const v of VISEMES) emx!.setValue(v, v === now ? 0.8 : 0);
+          mouthNow = now;
+        }
+      }
       // Parpadeo cada pocos segundos (si el VRM trae la expresión).
       const em = vrm.expressionManager;
       if (em) {

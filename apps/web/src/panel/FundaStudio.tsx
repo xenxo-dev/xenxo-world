@@ -16,6 +16,9 @@ import { removeSkin, setAvatar, uploadModel, useAccount } from "../net/account";
 import { loadKit, type Kit } from "../fundas/kit";
 import { CLOTH_COLORS, cleanRecipe, defaultRecipe, EYE_SWATCH, HAIR_COLORS, PATTERNS, type Recipe, type Slot } from "../fundas/recipe";
 import { buildPreview } from "../fundas/three";
+import { cleanLp, defaultLp, isLp, randomLp, type LpRecipe } from "../fundas/lowpoly/recipe";
+import { disposeLp, lpPreview } from "../fundas/lowpoly/three";
+import { LowPolyTab, LP_TABS, type LpTab } from "./FundaLowPoly";
 import { Button, Notice } from "./ui";
 import { Chip, PartGrid, Section, Sliders, Swatches, type Setter } from "./funda-ui";
 import { Customize, preset, PRESETS, SkinTab, SynthTab } from "./FundaLooks";
@@ -23,8 +26,10 @@ import { ACTS, buildMoving, type Act, type MovingFunda } from "../fundas/motion"
 import { DiceIcon, PlayIcon, ResetIcon, StopIcon } from "../hud/icons";
 import { coverWorld } from "../world/cover";
 
-type Tab = "base" | "body" | "face" | "skin" | "hair" | "clothes" | "synth";
+type Tab = "base" | "body" | "face" | "skin" | "hair" | "clothes" | "synth" | LpTab;
 const TABS: Tab[] = ["base", "body", "face", "skin", "hair", "clothes", "synth"];
+/** Los dos estilos: el realista (MakeHuman) y el low-poly de «El Bloque» (fundas/lowpoly/). */
+type Style = "real" | "lp";
 const FACE_GROUPS: Record<string, string[]> = {
   head: ["head_width", "head_height", "head_depth", "head_fat", "head_round", "head_oval", "forehead", "forehead_slope"],
   eyes: ["eye_size", "eye_height", "eye_dist", "eye_angle", "eye_fold", "brow_height", "brow_angle"],
@@ -39,7 +44,7 @@ const viewButton = "grid h-9 w-9 place-items-center rounded-xl border border-cal
 
 export interface FundaEditing {
   hash: string;
-  recipe: Recipe;
+  recipe: Recipe | LpRecipe;
   label: string;
 }
 
@@ -47,13 +52,16 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
   useLang();
   const user = useAccount();
   const [kit, setKit] = useState<Kit | null>(null);
-  const [recipe, setRecipe] = useState<Recipe>(() => editing?.recipe ?? defaultRecipe("f"));
-  const [tab, setTab] = useState<Tab>("base");
+  const editingLp = isLp(editing?.recipe) ? editing.recipe : null;
+  const [style, setStyle] = useState<Style>(editingLp ? "lp" : "real");
+  const [recipe, setRecipe] = useState<Recipe>(() => (editing && !isLp(editing.recipe) ? editing.recipe : defaultRecipe("f")));
+  const [lp, setLp] = useState<LpRecipe>(() => (editingLp ? cleanLp(editingLp) : defaultLp()));
+  const [tab, setTab] = useState<Tab>(editingLp ? "lpbase" : "base");
   const [group, setGroup] = useState<string>("head");
   const [name, setName] = useState(editing?.label ?? "");
   const [state, setState] = useState<"idle" | "saving" | "error" | "saved">("idle");
   const [error, setError] = useState("");
-  const [model, setModel] = useState<{ group: THREE.Group; tris: number; top: number } | null>(null);
+  const [model, setModel] = useState<{ group: THREE.Group; tris: number; top: number; lp?: boolean } | null>(null);
   const [cam, setCam] = useState<CamCmd>({ view: "body", n: 0, zoom: 1 });
   // El kit no llega (sin él no hay nada que montar) o la última vista no salió. Las dos cosas se
   // pueden reintentar, y la segunda se quita sola en cuanto una vista sale bien: en un móvil con
@@ -86,7 +94,7 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
   // La vista previa se rehace al cambiar la receta, con un respiro mientras se arrastra un ajuste.
   // De una en una y siempre la última: lo que cambia mientras se monta una espera a que acabe (en un
   // móvil, dos montándose a la vez se pisan y todo va a tirones).
-  const want = useRef<Recipe | null>(null);
+  const want = useRef<Recipe | LpRecipe | null>(null);
   const building = useRef(false);
   const open = useRef(true);
   const pump = useCallback(() => {
@@ -94,12 +102,14 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
     if (building.current || !r || !open.current) return;
     want.current = null;
     building.current = true;
-    buildPreview(r)
+    // La low-poly se monta al momento (sin kit que cargar); la realista, con el kit.
+    const next = isLp(r) ? Promise.resolve().then(() => ({ ...lpPreview(r), lp: true })) : buildPreview(r);
+    next
       .then((m) => {
-        if (!open.current) return dispose(m.group);
+        if (!open.current) return dropModel(m);
         setBuildFailed(false);
         setModel((old) => {
-          if (old) dispose(old.group);
+          if (old) dropModel(old);
           return m;
         });
       })
@@ -110,17 +120,17 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
       });
   }, []);
   useEffect(() => {
-    if (!kit) return;
-    want.current = recipe;
+    if (style === "real" && !kit) return;
+    want.current = style === "lp" ? lp : recipe;
     const id = window.setTimeout(pump, 70);
     return () => window.clearTimeout(id);
-  }, [recipe, kit, attempt, pump]);
+  }, [style, recipe, lp, kit, attempt, pump]);
   useEffect(() => {
     open.current = true;
     return () => {
       open.current = false;
       want.current = null;
-      setModel((old) => (old && dispose(old.group), null));
+      setModel((old) => (old && dropModel(old), null));
     };
   }, []);
 
@@ -131,23 +141,30 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
   }, [onClose]);
 
   const set = (fn: (r: Recipe) => Recipe) => setRecipe((r) => (kit ? cleanRecipe(fn(r), kit) : fn(r)));
-  const random = () => kit && setRecipe(randomRecipe(kit, recipe.base));
-  const neutral = () => set((r) => ({ ...r, body: {}, face: {} }));
+  const setL = (fn: (r: LpRecipe) => LpRecipe) => setLp((r) => cleanLp(fn(r)));
+  const random = () => (style === "lp" ? setLp(randomLp()) : kit && setRecipe(randomRecipe(kit, recipe.base)));
+  const neutral = () => (style === "lp" ? setL((r) => ({ ...r, body: {} })) : set((r) => ({ ...r, body: {}, face: {} })));
+  const pickStyle = (s: Style) => {
+    if (s === style) return;
+    setStyle(s);
+    setTab(s === "lp" ? "lpbase" : "base");
+  };
+  const ready = style === "lp" || !!kit;
   // La pestaña elige la vista (cara para la cara y el pelo); los botones la cambian cuando se quiera.
-  useEffect(() => setCam((c) => ({ ...c, view: tab === "face" || tab === "hair" || tab === "skin" ? "face" : "body" })), [tab]);
+  useEffect(() => setCam((c) => ({ ...c, view: tab === "face" || tab === "hair" || tab === "skin" || tab === "lpface" || tab === "lphair" ? "face" : "body" })), [tab]);
   // Cada pestaña empieza por arriba (la lista es la misma caja para todas).
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => void list.current?.scrollTo({ top: 0 }), [tab]);
   const zoom = (f: number) => setCam((c) => ({ ...c, n: c.n + 1, zoom: f }));
 
   const save = async () => {
-    if (!kit || !user) return;
+    if (!ready || !user) return;
     setState("saving");
     setError("");
     try {
-      const { exportFunda } = await import("../fundas/export-vrm");
+      const { exportFunda, exportLp } = await import("../fundas/export-vrm");
       const label = name.trim() || t("funda.title");
-      const f = await exportFunda(recipe);
+      const f = style === "lp" ? await exportLp(lp) : await exportFunda(recipe);
       const report = inspectGlb(f.bytes);
       const problems = checkBudget(report, "avatar");
       if (problems.length) throw new Error(t("funda.error"));
@@ -189,14 +206,14 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
               <hemisphereLight args={["#dfe9ff", "#20182c", 1.2]} />
               <directionalLight position={[1.5, 3, 3]} intensity={2.1} />
               <directionalLight position={[-2.5, 1.6, -1.5]} intensity={1.2} color="#9beaff" />
-              <Suspense fallback={null}>{moving ? <MovingModel r={recipe} act={act} still={model?.group ?? null} /> : model && <primitive object={model.group} />}</Suspense>
+              <Suspense fallback={null}>{moving ? <MovingModel r={style === "lp" ? lp : recipe} act={act} still={model?.group ?? null} /> : model && <primitive object={model.group} />}</Suspense>
               <Floor />
               <CameraRig cmd={cam} top={model?.top ?? 1.7} />
             </Canvas>
-            {!model && !kitFailed && !buildFailed && <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-cal/50">{t("funda.loading")}</p>}
-            {(kitFailed || buildFailed) && (
+            {!model && !(kitFailed && style === "real") && !buildFailed && <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-cal/50">{t("funda.loading")}</p>}
+            {((kitFailed && style === "real") || buildFailed) && (
               <div role="alert" className={`absolute inset-x-0 flex flex-col items-center gap-2 p-4 text-center text-sm text-red-200 ${model ? "bottom-10" : "inset-y-0 justify-center"}`}>
-                <p className="rounded-lg bg-noche/80 px-3 py-1.5 backdrop-blur">{t(kitFailed ? "funda.kitError" : "funda.error")}</p>
+                <p className="rounded-lg bg-noche/80 px-3 py-1.5 backdrop-blur">{t(kitFailed && style === "real" ? "funda.kitError" : "funda.error")}</p>
                 <Button onClick={() => setAttempt((n) => n + 1)} className="!py-1.5 text-xs">
                   {t("funda.retry")}
                 </Button>
@@ -259,9 +276,18 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
         </div>
         {/* Controles */}
         <div className="flex min-h-0 min-w-0 flex-col border-t border-cal/10 duo:border-l duo:border-t-0">
+          {/* El estilo: realista o low-poly (los personajes de nuestra serie). */}
+          <div role="group" aria-label={t("funda.style")} className="flex shrink-0 items-center gap-1.5 border-b border-cal/10 px-3 py-2 tight:py-1.5">
+            <span className="mr-1 text-xs text-cal/50">{t("funda.style")}</span>
+            {(["real", "lp"] as const).map((s) => (
+              <Chip key={s} on={style === s} onClick={() => pickStyle(s)}>
+                {t(`funda.style.${s}` as Key)}
+              </Chip>
+            ))}
+          </div>
           {/* Si no caben todas, la fila se desliza con el dedo y la elegida se trae al centro. */}
           <div role="tablist" className="tab-strip flex shrink-0 gap-0.5 border-b border-cal/10 p-2 pr-7">
-            {TABS.map((id) => (
+            {(style === "lp" ? LP_TABS : TABS).map((id) => (
               <button
                 key={id}
                 role="tab"
@@ -277,7 +303,9 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
             ))}
           </div>
           <div ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 tight:p-3">
-            {!kit ? null : tab === "base" ? (
+            {style === "lp" ? (
+              <LowPolyTab tab={(LP_TABS as readonly string[]).includes(tab) ? (tab as LpTab) : "lpbase"} r={lp} set={setL} />
+            ) : !kit ? null : tab === "base" ? (
               <>
                 <FromPhoto kit={kit} r={recipe} set={set} />
                 <BaseTab kit={kit} r={recipe} set={set} />
@@ -340,7 +368,7 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
                     className="w-full rounded-xl border border-cal/10 bg-cal/5 px-3 py-2 text-cal outline-none placeholder:text-transparent focus:border-neon tight:placeholder:text-cal/35"
                   />
                 </div>
-                <Button variant="primary" className="shrink-0" disabled={!kit || !model || state === "saving" || (full && !editing)} onClick={() => void save()}>
+                <Button variant="primary" className="shrink-0" disabled={!ready || !model || state === "saving" || (full && !editing)} onClick={() => void save()}>
                   {state === "saving" ? t("funda.saving") : t("funda.save")}
                 </Button>
               </div>
@@ -350,7 +378,7 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
             {user && full && !editing && <Notice>{t("funda.full")}</Notice>}
             {state === "error" && <Notice tone="error">{error}</Notice>}
             {state === "saved" && <Notice tone="ok">{t("funda.saved")}</Notice>}
-            <p className="mt-2 text-[11px] text-cal/35 tight:hidden">{t("funda.credit")}</p>
+            <p className="mt-2 text-[11px] text-cal/35 tight:hidden">{t(style === "lp" ? "funda.lp.credit" : "funda.credit")}</p>
           </footer>
         </div>
       </div>
@@ -378,6 +406,12 @@ function Acts({ act, onPick }: { act: Act; onPick: (a: Act) => void }) {
       ))}
     </>
   );
+}
+
+/** Quita una vista previa: la low-poly lleva sus texturas (la cara); la realista las deja en su caché. */
+function dropModel(m: { group: THREE.Group; lp?: boolean }) {
+  if (m.lp) disposeLp(m.group);
+  else dispose(m.group);
 }
 
 function dispose(g: THREE.Group) {
@@ -473,7 +507,7 @@ function CameraRig({ cmd, top }: { cmd: CamCmd; top: number }) {
  * del mundo. Al cambiar la receta se vuelve a montar (con un respiro) y la nueva sustituye a la
  * anterior cuando ya se mueve; mientras tanto se ve la vista previa quieta.
  */
-function MovingModel({ r, act, still }: { r: Recipe; act: Act; still: THREE.Group | null }) {
+function MovingModel({ r, act, still }: { r: Recipe | LpRecipe; act: Act; still: THREE.Group | null }) {
   const shown = useRef<MovingFunda | null>(null);
   const pending = useRef<MovingFunda | null>(null);
   const latest = useRef(0);
