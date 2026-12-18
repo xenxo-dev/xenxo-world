@@ -23,6 +23,8 @@ export interface ConnectOptions {
   displayName?: string;
   /** Avatar de serie (solo invitados y agentes; el servidor ignora hashes que no publica). */
   avatar?: { hash: string; format: "vrm" };
+  /** Funda low-poly (el código de su receta, `encodeLp` del protocolo; solo invitados y agentes). */
+  avatarLp?: string;
   /** Se ofrece a llevar a los ciudadanos del distrito para los demás (HELLO `capabilities.npc_host`, §9 nonies). */
   npcHost?: boolean;
   /** Etiqueta del enlace por el que se llega (`?v=` en la web): el servidor la suma a sus contadores del día. */
@@ -115,6 +117,7 @@ export class XenxoClient {
         capabilities: { xr: false, hand_tracking: false, haptics: false, lod: "low", ...(o.npcHost ? { npc_host: true } : {}) },
         display_name: o.displayName,
         ...(o.avatar ? { avatar: o.avatar } : {}),
+        ...(o.avatarLp ? { avatar_lp: o.avatarLp } : {}),
       }),
     );
     this.welcome = (await welcome).payload;

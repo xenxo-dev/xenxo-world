@@ -10,7 +10,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AVATAR_PRESETS } from "../../realtime/src/avatar-presets";
-import { BUDGETS, Emote, EMOTES, encodeGhost, GameManifest, GHOST_HZ, isWeaponId, LabelV1, msg, PLACES, WEAPON_IDS, WEAPONS } from "@xenxo/protocol";
+import { BUDGETS, ClientMessage, decodeLp, Emote, EMOTES, encodeGhost, encodeLp, GameManifest, GHOST_HZ, isWeaponId, LabelV1, msg, PLACES, WEAPON_IDS, WEAPONS, type LpLook } from "@xenxo/protocol";
 import { XenxoClient } from "./client";
 import { makeBoxGlb, makeCoverPng, makeVrmMannequin, withExternalImage } from "./fixtures";
 import { Api } from "./http";
@@ -717,6 +717,49 @@ await scenario("avatar de serie: un invitado puede llevarlo; un hash cualquiera 
   if (!r.ok) throw new Error(`el avatar de serie no se sirve: ${r.status}`);
   g1.close();
   g2.close();
+  watcher.close();
+});
+
+await scenario("funda low-poly: un invitado la lleva con el código de su receta (HELLO.avatar_lp), que llega tal cual en su peer (también a quien entra después); uno mal hecho no pasa y una persona registrada lleva la de su cuenta", async () => {
+  const preset = AVATAR_PRESETS[0]!;
+  const look: LpLook = {
+    body: { height: 0.4, belly: -0.25 },
+    skin: "#eab697",
+    face: "happy",
+    hair: "spiky",
+    hairColor: "#6c523c",
+    mustache: false,
+    goatee: true,
+    glasses: "onhead",
+    earrings: "none",
+    top: "polo",
+    bottom: "pants",
+    colors: { top: "#dd4d4d", top2: "#bc353c", bottom: "#6f89b6", shoes: "#eaeaed", legs: "#eab697", tie: "#2a2a2e" },
+  };
+  const code = encodeLp(look);
+  const back = decodeLp(code);
+  assert(code.length === 52 && back?.hair === "spiky" && back.goatee && back.colors.top === "#dd4d4d" && back.body.height === 0.4, `el código se lee igual: ${code}`);
+  // El servidor lo comprueba con el mismo esquema: un código que no es de una receta no pasa.
+  const bad = ClientMessage.safeParse(msg("HELLO", { client_type: "headless", capabilities: { xr: false, hand_tracking: false, haptics: false, lod: "low" }, avatar_lp: "lp1." + "_".repeat(48) }));
+  assert(!bad.success, "un código con valores que no existen no debería pasar");
+  const watcher = await XenxoClient.connect({ baseUrl });
+  const join = watcher.next("PEER_JOIN", (m) => m.payload.display_name === "conf-lp" && m.payload.avatar_lp === code && m.payload.avatar?.hash === preset.hash, 3000);
+  const g = await XenxoClient.connect({ baseUrl, displayName: "conf-lp", avatar: { hash: preset.hash, format: "vrm" }, avatarLp: code });
+  await join;
+  const late = await XenxoClient.connect({ baseUrl });
+  assert(late.snapshot.peers.some((p) => p.display_name === "conf-lp" && p.avatar_lp === code), "quien llega después ve su funda low-poly en la foto del lugar");
+  // Una persona registrada lleva la de su cuenta: su avatar_lp se ignora.
+  const api = new Api(baseUrl);
+  await api.register(`conf ${randomUUID().slice(0, 6)}`);
+  const sess = await api.call<{ token: string }>("POST", "/me/session");
+  assert(sess.ok, "sesión de la persona registrada");
+  const userJoin = watcher.next("PEER_JOIN", (m) => m.payload.kind === "user", 4000);
+  const u = await XenxoClient.connect({ baseUrl, token: sess.data.token, avatarLp: code });
+  const uj = await userJoin;
+  assert(!uj.payload.avatar_lp && !!uj.payload.avatar, "una persona registrada lleva la de su cuenta");
+  u.close();
+  late.close();
+  g.close();
   watcher.close();
 });
 

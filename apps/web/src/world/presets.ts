@@ -5,6 +5,7 @@
  * (`effectiveAvatar`). Nunca según la sesión: cambiaría al ir de un lugar a otro.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { decodeLp } from "@xenxo/protocol";
 import { loadPref, savePref } from "../config";
 import PRESETS from "./avatar-presets.json";
 
@@ -33,6 +34,33 @@ export function setChosenPreset(id: string | null) {
   chosen = id;
   savePref("avatar_preset", id);
   for (const fn of listeners) fn();
+}
+
+/*
+ * Funda low-poly de un invitado (el código de su receta, en este navegador): manda sobre la de serie,
+ * viaja en HELLO (`avatar_lp`) y cada cliente la monta (lp-avatar.ts). Con una de serie, ninguna.
+ */
+let lpChosen: string | null = loadPref<string | null>("avatar_lp", null);
+
+export function guestLp(): string | null {
+  return lpChosen && decodeLp(lpChosen) ? lpChosen : null;
+}
+
+export function setGuestLp(code: string | null) {
+  lpChosen = code;
+  savePref("avatar_lp", code);
+  for (const fn of listeners) fn();
+}
+
+export function useGuestLp(): string | null {
+  useSyncExternalStore(
+    (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    () => lpChosen,
+  );
+  return guestLp();
 }
 
 /** Invitado sin elección: uno al azar la primera vez y el mismo desde entonces (en este navegador). */

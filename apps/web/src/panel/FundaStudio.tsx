@@ -16,7 +16,9 @@ import { removeSkin, setAvatar, uploadModel, useAccount } from "../net/account";
 import { loadKit, type Kit } from "../fundas/kit";
 import { CLOTH_COLORS, cleanRecipe, defaultRecipe, EYE_SWATCH, HAIR_COLORS, PATTERNS, type Recipe, type Slot } from "../fundas/recipe";
 import { buildPreview } from "../fundas/three";
-import { cleanLp, defaultLp, isLp, randomLp, type LpRecipe } from "../fundas/lowpoly/recipe";
+import { cleanLp, defaultLp, isLp, lpCode, randomLp, type LpRecipe } from "../fundas/lowpoly/recipe";
+import { setGuestLp } from "../world/presets";
+import { reconnect } from "../net/session";
 import { disposeLp, lpPreview } from "../fundas/lowpoly/three";
 import { LowPolyTab, LP_TABS, type LpTab } from "./FundaLowPoly";
 import { Button, Notice } from "./ui";
@@ -48,11 +50,15 @@ export interface FundaEditing {
   label: string;
 }
 
-export default function FundaStudio({ onClose, onSaved, editing, full }: { onClose: () => void; onSaved: (hash: string) => void; editing?: FundaEditing | null; full: boolean }) {
+/**
+ * `start`: abrir en el estilo low-poly con esa receta (un personaje de la serie, desde el armario).
+ * `onWorn`: quien no tiene cuenta se ha puesto la low-poly (se guarda en el navegador, sin subir nada).
+ */
+export default function FundaStudio({ onClose, onSaved, onWorn, editing, start, full }: { onClose: () => void; onSaved: (hash: string) => void; onWorn?: () => void; editing?: FundaEditing | null; start?: LpRecipe | null; full: boolean }) {
   useLang();
   const user = useAccount();
   const [kit, setKit] = useState<Kit | null>(null);
-  const editingLp = isLp(editing?.recipe) ? editing.recipe : null;
+  const editingLp = isLp(editing?.recipe) ? editing.recipe : (start ?? null);
   const [style, setStyle] = useState<Style>(editingLp ? "lp" : "real");
   const [recipe, setRecipe] = useState<Recipe>(() => (editing && !isLp(editing.recipe) ? editing.recipe : defaultRecipe("f")));
   const [lp, setLp] = useState<LpRecipe>(() => (editingLp ? cleanLp(editingLp) : defaultLp()));
@@ -156,6 +162,14 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => void list.current?.scrollTo({ top: 0 }), [tab]);
   const zoom = (f: number) => setCam((c) => ({ ...c, n: c.n + 1, zoom: f }));
+
+  // Sin cuenta, la low-poly se lleva igual: su código va en la sesión y cada cliente la monta.
+  const wearAsGuest = () => {
+    setGuestLp(lpCode(lp));
+    reconnect();
+    setState("saved");
+    onWorn?.();
+  };
 
   const save = async () => {
     if (!ready || !user) return;
@@ -372,8 +386,15 @@ export default function FundaStudio({ onClose, onSaved, editing, full }: { onClo
                   {state === "saving" ? t("funda.saving") : t("funda.save")}
                 </Button>
               </div>
+            ) : style === "lp" ? (
+              <div className="flex items-center gap-3">
+                <p className="min-w-0 flex-1 text-xs text-cal/70">{t("funda.lp.guestNote")}</p>
+                <Button variant="primary" className="shrink-0" disabled={!model} onClick={wearAsGuest}>
+                  {t("funda.lp.wearGuest")}
+                </Button>
+              </div>
             ) : (
-              <p className="text-xs text-cal/70">{t("funda.needAccount")}</p>
+              <p className="text-xs text-cal/70">{t("funda.needAccountLp")}</p>
             )}
             {user && full && !editing && <Notice>{t("funda.full")}</Notice>}
             {state === "error" && <Notice tone="error">{error}</Notice>}

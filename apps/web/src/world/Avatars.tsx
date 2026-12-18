@@ -16,6 +16,7 @@ import { crowdFrame, crowdView, joinCrowd, leaveCrowd, type CrowdEntry } from ".
 import { graphics } from "./graphics";
 import { groundHeight } from "./collision";
 import { CustomAvatar } from "./CustomAvatar";
+import { useLpUrl } from "./lp-avatar";
 import { FONT_URL } from "./font";
 import { advance, createMotion, smoothSpeed, type Motion } from "./motion";
 import { HANG_CLIMB_S, HANG_DROP, HANG_IN, HANG_OFF } from "./parkour/moves";
@@ -167,11 +168,15 @@ export function DefaultAvatar({ color, motion }: { color: THREE.ColorRepresentat
  * Mientras carga se ve el muñeco articulado de respaldo.
  */
 /** `avatar`: el suyo; sin él, uno de serie según `seed`; `null`: aún no se sabe (solo el muñeco). */
+/** `lp`: su funda low-poly (el código de su receta, lp-avatar.ts): manda sobre `avatar` y se monta aquí. */
 /** `extra`: gente de decorado (peatones, residentes): sin sombra. */
 /** `lite`: la versión ligera del avatar de serie (quien llega cuando ya hay mucha gente), con su sombra. */
-export function AvatarBody({ avatar, seed, motion, extra = false, lite = false, onLoad }: { avatar?: AvatarRef | null; seed: string; motion: Motion; extra?: boolean; lite?: boolean; onLoad?: (loaded: boolean) => void }) {
+export function AvatarBody({ avatar, lp, seed, motion, extra = false, lite = false, onLoad }: { avatar?: AvatarRef | null; lp?: string | null; seed: string; motion: Motion; extra?: boolean; lite?: boolean; onLoad?: (loaded: boolean) => void }) {
   useFrame((_, dt) => advance(motion, Math.min(dt, 0.1)));
+  const lpUrl = useLpUrl(lp);
   const fallback = <DefaultAvatar color={colorFor(seed)} motion={motion} />;
+  // Mientras se monta su funda low-poly, el muñeco (no el de serie: cambiaría dos veces).
+  if (lp) return <CustomAvatar url={lpUrl} fallback={fallback} motion={motion} extra={extra} onLoad={onLoad} />;
   if (avatar === null) return fallback;
   const preset = avatar ? null : presetFor(seed);
   // La gente de decorado lleva la versión ligera del avatar de serie (un tercio de los triángulos).
@@ -220,7 +225,7 @@ function crowdedFor(id: string, full: number): boolean {
   return false;
 }
 
-function RemoteAvatar({ sessionId, name, avatar, paint, plate }: { sessionId: string; name: string; avatar?: AvatarRef; paint: string; plate: string }) {
+function RemoteAvatar({ sessionId, name, avatar, lp, paint, plate }: { sessionId: string; name: string; avatar?: AvatarRef; lp?: string; paint: string; plate: string }) {
   const body = useRef<THREE.Group>(null);
   const person = useRef<THREE.Group>(null);
   const motion = useRef(createMotion()).current;
@@ -511,7 +516,7 @@ function RemoteAvatar({ sessionId, name, avatar, paint, plate }: { sessionId: st
       )}
       <group ref={body}>
         <group ref={person}>
-          <AvatarBody avatar={avatar} seed={sessionId} motion={motion} lite={lite} />
+          <AvatarBody avatar={avatar} lp={lp} seed={sessionId} motion={motion} lite={lite} />
         </group>
         <HeldWeapon motion={motion} who={sessionId} />
         <Suspense fallback={null}>
@@ -543,9 +548,10 @@ export function Avatars() {
     <>
       {[...world.peers.values()].map((p) => (
         <RemoteAvatar
-          key={`${p.session_id}:${p.avatar?.hash ?? ""}`}
+          key={`${p.session_id}:${p.avatar?.hash ?? ""}:${p.avatar_lp ?? ""}`}
           sessionId={p.session_id}
           avatar={p.avatar}
+          lp={p.avatar_lp}
           paint={carPaintOf(world.carPaints.get(p.session_id))?.color ?? paintFor(p.player_no != null ? `n${p.player_no}` : p.session_id)}
           plate={plateText(p.player_no)}
           name={

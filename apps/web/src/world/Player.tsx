@@ -15,7 +15,7 @@ import { STEP_UP, createBody, moveScale, placeBody, requestJump, stepBody } from
 import { TurnLean } from "./leap";
 import { VRMenu } from "./xr/VRMenu";
 import { placeOrigin, vr, vrFollowGround, vrStick, VR_SNAP, VR_WALK } from "./xr/vr-move";
-import { guestPreset, useAccountPreset, useChosenPreset } from "./presets";
+import { guestPreset, useAccountPreset, useChosenPreset, useGuestLp } from "./presets";
 import { input, setFirstPerson, view } from "./input";
 import { self } from "./self";
 import { controls } from "../controls";
@@ -147,6 +147,8 @@ export function Player({ active }: { active: boolean }) {
   // El color del coche que se elige en Cuenta: al cambiarlo, el coche se vuelve a pintar.
   useCarPaint();
   const chosen = useChosenPreset();
+  // Sin cuenta, su funda low-poly si la eligió (manda sobre la de serie).
+  const guestLpCode = useGuestLp();
   const accountDefault = useAccountPreset(user && !user.avatar_hash ? user.id : undefined);
   // El propio personaje nunca depende de la sesión (cambiaría al ir de un lugar a otro).
   const guest = useMemo(() => guestPreset(), [chosen]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -671,7 +673,7 @@ export function Player({ active }: { active: boolean }) {
         </Suspense>
       )}
       <group ref={avatar}>
-        <AvatarBody avatar={myAvatar} seed={world.sessionId ?? "local"} motion={motion} />
+        <AvatarBody avatar={myAvatar} lp={user ? null : guestLpCode} seed={world.sessionId ?? "local"} motion={motion} />
         <HeldWeapon motion={motion} who={SELF_GUN} />
         <Suspense fallback={null}>
           <ChatBubble self />

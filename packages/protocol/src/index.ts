@@ -14,6 +14,7 @@ import { z } from "zod";
 import { CAR_PAINT_IDS } from "./cars";
 import { GHOST_DELTA_MAX, GHOST_HZ, GHOST_MAX_FRAMES, GHOST_MAX_MS, GHOST_STRIDE } from "./ghost";
 import { WEAPON_IDS } from "./weapons";
+import { LP_CODE_RE, decodeLp } from "./lowpoly";
 
 export const PROTOCOL_VERSION = 0 as const;
 export const ENTITY_SCHEMA = "xenxo.entity/0" as const;
@@ -492,6 +493,12 @@ export const HelloMsg = envelope(
      * Las personas registradas llevan el de su cuenta y esto se ignora.
      */
     avatar: z.lazy(() => AvatarRef).optional(),
+    /**
+     * Funda low-poly de un invitado o un agente: el código de su receta (`encodeLp`, lowpoly.ts), que
+     * cada cliente monta igual; no se sube nada. Las personas registradas llevan la de su cuenta y
+     * esto se ignora. Quien no lo entienda dibuja `avatar`, que conviene mandar también.
+     */
+    avatar_lp: z.lazy(() => LpCode).optional(),
   }),
 );
 
@@ -837,6 +844,12 @@ export const AvatarRef = z.object({
 });
 export type AvatarRef = z.infer<typeof AvatarRef>;
 
+/** Funda low-poly como código (`lp1.` y 48 caracteres; lowpoly.ts): el servidor solo comprueba que sea válido. */
+export const LpCode = z
+  .string()
+  .regex(LP_CODE_RE)
+  .refine((c) => decodeLp(c) !== null, { message: "funda low-poly no válida" });
+
 export const Peer = z.object({
   session_id: z.string(),
   kind: PrincipalKind,
@@ -844,6 +857,8 @@ export const Peer = z.object({
   client_type: ClientType,
   /** Opcional: si falta, el cliente dibuja el avatar por defecto. */
   avatar: AvatarRef.optional(),
+  /** Funda low-poly de un invitado o un agente (el código de su receta): quien lo entienda la monta; si no, `avatar`. */
+  avatar_lp: LpCode.optional(),
   /** Número de jugador de una persona registrada (por orden de alta; el 0 es el fundador). */
   player_no: z.number().int().min(0).optional(),
 });
@@ -1340,3 +1355,4 @@ export * from "./cars";
 export * from "./district-kit";
 export * from "./ghost";
 export * from "./weapons";
+export * from "./lowpoly";

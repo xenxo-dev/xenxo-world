@@ -133,7 +133,7 @@ Las medidas de los modelos de la gente las da `GET /assets/<hash>/meta`. Moverlo
 
 | Tipo | Payload | Notas |
 |---|---|---|
-| `HELLO` | `client_type`, `capabilities`, `display_name?`, `avatar?` | Obligatorio antes de cualquier otro. `avatar` = `{hash, format: "vrm"}` de un **avatar de serie** (invitados y agentes); cualquier otro hash se ignora, y las personas registradas llevan el de su cuenta. `capabilities.npc_host: true` = puede llevar a los ciudadanos del distrito para todos (§9 nonies) |
+| `HELLO` | `client_type`, `capabilities`, `display_name?`, `avatar?`, `avatar_lp?` | Obligatorio antes de cualquier otro. `avatar` = `{hash, format: "vrm"}` de un **avatar de serie** (invitados y agentes); cualquier otro hash se ignora, y las personas registradas llevan el de su cuenta. `avatar_lp` = una **funda low-poly** como código (`lp1.` y 48 caracteres; ver «Fundas low-poly» abajo): invitados y agentes, que conviene que manden también `avatar` para quien no la entienda; con un código que no es una receta, el HELLO entero no vale (`bad_message`). `capabilities.npc_host: true` = puede llevar a los ciudadanos del distrito para todos (§9 nonies) |
 | `POSE` | `t`, `head {p, r}`, `hand_l?`, `hand_r?`, `emote?`, `vehicle?`, `car?`, `car_damage?`, `car_paint?`, `weapon?` | Sin `entity_id`: el servidor sabe de quién es. `t` = la hora del reloj de quien la manda en que tomó la pose (ms, con cualquier origen: el servidor solo usa las diferencias entre una y otra para fechar cada muestra; ver «Poses» más abajo). Máx. 15 Hz de media; el exceso se descarta (hasta cuatro que lleguen juntas tras un atasco de la red pasan). `emote` = gesto en curso (`^[a-z_]{1,24}$`; hoy `dance`, `wave`, `sit`, `talk`, `cheer`, `crouch`, `clap`, `point`, `beckon`, `laugh`, `shrug`, los de pareja `high_five`, `hug`, `handshake`, los de pelea `punch`, `kick`, `shove`, `hit_stagger`, `hit_down`, `get_up`, los del coche `car_open`, `car_in`, `car_out` y, donde hay parkour, los `pk_*` de §9 octies bis; además, los grabados desde un vídeo, que añade `npm run gesture:add` a `apps/web/src/world/people/captured-gestures.json`, con la misma regla y nunca con `pk_` delante). Los clientes ignoran los que no conocen. `vehicle?` = en qué va si no va a pie (hoy solo `car`: va sentada dentro de su coche; `head` sigue siendo su cabeza) y `car?` = dónde está su coche, en marcha o aparcado (`p` = su origen en el suelo, `r` = su giro completo, con la inclinación). `car_damage?` = cómo está ese coche, si tiene algún daño (ver «Coches: el daño viaja con la pose», más abajo); sin él, está como nuevo, y sin `car` el servidor lo quita. `car_paint?` = el color de ese coche (ver «Coches: el color y la matrícula», más abajo). El servidor normaliza los giros (un cuaternión nulo descarta la pose) y no reparte una mano a más de 2,5 m de la cabeza. Ver «Movimiento» más abajo. Al subir y bajar, `emote` es `car_open` (abre la puerta), `car_in` (se sienta dentro) o `car_out` (sale): con esos tres, la puerta del coche está abierta. Quien no los conozca dibuja a la persona y no el coche. El servidor solo los reparte donde el lugar tiene coches (`WELCOME.cars`: hoy, el distrito Arcade; en los demás distritos y en la plaza se va a pie y `car` y `vehicle` se descartan; `vehicle` sin `car` no vale). Con `vehicle` no cuentan los puntos de las carreras a pie (`CHECKPOINT` → `forbidden`), y sin él no cuentan los de las carreras en coche (`checkpoint@1.vehicle`). La cabeza más de 1,6 m por encima de lo que se pisa (el suelo o la cara de arriba de un `collider@1`: se puede estar de pie en un banco) indica un salto. `weapon?` = el arma que lleva en la mano (§9 octies ter): solo donde hay armas, en el modo pelea, a pie y una que pueda usar; si no, el servidor la quita |
 | `MUTATE_WORLD` | `idempotency_key`, `target`, `mutation` | Ver §8 |
 | `PING` | `t` | |
@@ -320,7 +320,7 @@ web pone el suyo (el rival de la casa, que no viaja). El fantasma no choca ni cu
 | `SNAPSHOT` | `entities[]`, `peers[]`, `poses[]`, `chat[]?` (últimos 30 mensajes) |
 | `DELTA` | `changes[]`: `{kind: "upsert", entity}` o `{kind: "remove", entity_id}` |
 | `POSES` | `t` (hora del servidor a la que sale el lote), `poses[]` (cada una con su `age?`, su `emote?`, su `vehicle?`, su `car?`, su `car_damage?`, su `car_paint?`, su `fight?` y su `weapon?`) — las poses de los demás (nadie recibe la suya), con posiciones en milímetros y giros en diezmilésimas. Ver «Poses» más arriba |
-| `PEER_JOIN` / `PEER_LEAVE` | datos del peer (`session_id`, `kind`, `display_name`, `client_type`, `avatar?`, `player_no?`) / `session_id`. `player_no` es el número de jugador de una persona registrada: se asigna por orden de alta desde el 1 y no cambia; el 0 es el fundador (la cuenta de `FOUNDER_USER_ID`) |
+| `PEER_JOIN` / `PEER_LEAVE` | datos del peer (`session_id`, `kind`, `display_name`, `client_type`, `avatar?`, `avatar_lp?`, `player_no?`) / `session_id`. `player_no` es el número de jugador de una persona registrada: se asigna por orden de alta desde el 1 y no cambia; el 0 es el fundador (la cuenta de `FOUNDER_USER_ID`). `avatar_lp`: su funda low-poly (el código que mandó en HELLO); quien lo entienda la monta y, si no, dibuja `avatar` |
 | `ACK` | `ref`, `entity_id`, `rev`, `replayed` |
 | `ERROR` | `ref`, `code`, `message`, `detail?` |
 | `PONG` | `t`, `server_time` |
@@ -346,6 +346,25 @@ web pone el suyo (el rival de la casa, que no viaja). El fantasma no choca ni cu
 | `NPC_STATE` | `t`, `cast[]` | El estado de los ciudadanos, de quien los lleva (a los demás y a quien llega) |
 | `NPC_HIT_EVENT` | `from`, `npc` o `res`, `dir`, `power`, `head?`, `kind` | Un golpe a un ciudadano (a quien los lleva) o a alguien de una sala (a quien esté cerca) |
 | `NPC_PAIR_EVENT` | `from`, `npc`, `kind` | Una propuesta a un ciudadano (a quien los lleva) |
+
+### Fundas low-poly: la receta viaja como código
+
+Las fundas low-poly (los personajes de «El Bloque») salen enteras de código: cuerpo, cara, pelo y ropa
+se montan en el navegador a partir de su receta. Por eso no hace falta subir nada: la receta cabe en un
+código de 52 caracteres (`encodeLp` / `decodeLp` en `packages/protocol`, `lowpoly.ts`) que un invitado
+o un agente manda en `HELLO.avatar_lp` y que el servidor reparte tal cual en su peer. El servidor solo
+comprueba que sea una receta (`LpCode`); cada cliente la monta igual (en la web, `world/lp-avatar.ts`).
+
+    lp1.<48 caracteres base64url = 36 bytes>
+
+Los bytes, en orden: el cuerpo (alto, ancho, tripa, cara y nariz, de −1 a 1 con dos decimales, +1 y
+×100: de 0 a 200), la piel (RGB), la cara, el pelo, el color del pelo (RGB), bigote y perilla (bits 0
+y 1), las gafas, los pendientes, la prenda de arriba, la de abajo y los seis colores de la ropa (RGB:
+arriba, su detalle, abajo, zapatos, piernas y corbata). Cada cosa es su posición en su lista
+(`LP_HAIR_CODES`…): lo nuevo va siempre al final, y un valor nuevo necesita que los clientes lo sepan
+dibujar antes de que alguien lo lleve. Una persona registrada lleva la funda de su cuenta (una low-poly
+también se guarda como VRM en su armario) y su `avatar_lp` se ignora.
+
 
 ## 8. Mutaciones
 

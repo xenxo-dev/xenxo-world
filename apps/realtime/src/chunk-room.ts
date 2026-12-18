@@ -251,6 +251,8 @@ interface Attachment {
   posed?: boolean;
   /** Avatar de serie elegido en HELLO (invitados y agentes). */
   preset?: { hash: string; format: "vrm" };
+  /** Funda low-poly de un invitado o un agente (el código de su receta, `HELLO.avatar_lp`). */
+  lp?: string;
   /** Carrera en curso (activities.ts). */
   run?: RaceRun;
   /** Modo pelea activado (people.ts): solo con él se puede golpear y recibir golpes. */
@@ -649,6 +651,8 @@ export class ChunkRoom extends DurableObject<Env> {
         if (m.payload.avatar && !att.principal.avatar && isAvatarPreset(m.payload.avatar.hash)) {
           att.preset = { hash: m.payload.avatar.hash, format: "vrm" };
         }
+        // …o una funda low-poly: solo su código (ya comprobado con su esquema), que cada cliente monta.
+        if (m.payload.avatar_lp && !att.principal.avatar) att.lp = m.payload.avatar_lp;
         if (m.payload.capabilities.npc_host && this.npcPlace) att.npc = true;
         ws.serializeAttachment(att);
         this.send(ws, msg("WELCOME", {
@@ -2854,6 +2858,7 @@ export class ChunkRoom extends DurableObject<Env> {
         : att.preset
           ? { avatar: att.preset }
           : {}),
+      ...(att.lp && !att.principal.avatar ? { avatar_lp: att.lp } : {}),
     };
   }
 

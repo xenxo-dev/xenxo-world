@@ -7,27 +7,43 @@
  * Los personajes de la serie son puntos de partida (`LP_PRESETS`): sus números son los de `REPARTO`
  * en el pipeline, pasados a −1…1 (tools/lowpoly lee ese archivo sin ejecutarlo).
  */
+import {
+  decodeLp,
+  encodeLp,
+  type LpBodyCodeKey,
+  type LpBottomCode,
+  type LpColorCodeKey,
+  type LpEarringCode,
+  type LpFaceCode,
+  type LpGlassesCode,
+  type LpHairCode,
+  type LpTopCode,
+} from "@xenxo/protocol";
 // Solo los personajes: lo demás de reparto.json (las tablas de las caras, las huellas) es para las pruebas.
 import { cast as REPARTO } from "./reparto.json";
 
-export type LpHair = "spiky" | "slick" | "bun" | "curlers" | "buzz" | "bald" | "bob" | "ponytail";
+/*
+ * Los valores de cada cosa son los del código de las fundas low-poly (`packages/protocol`, lowpoly.ts:
+ * así viajan en la sesión de un invitado). Las listas de aquí, en el orden en que se enseñan.
+ */
+export type LpHair = LpHairCode;
 export const LP_HAIRS: LpHair[] = ["spiky", "slick", "bun", "curlers", "bob", "ponytail", "buzz", "bald"];
-export type LpTop = "tee" | "polo" | "suit" | "cardigan" | "housecoat";
+export type LpTop = LpTopCode;
 export const LP_TOPS: LpTop[] = ["tee", "polo", "suit", "cardigan", "housecoat"];
-export type LpBottom = "pants" | "shorts" | "skirt";
+export type LpBottom = LpBottomCode;
 export const LP_BOTTOMS: LpBottom[] = ["pants", "shorts", "skirt"];
-export type LpGlasses = "none" | "round" | "sun" | "onhead";
+export type LpGlasses = LpGlassesCode;
 export const LP_GLASSES: LpGlasses[] = ["none", "round", "sun", "onhead"];
-export type LpEarrings = "none" | "pearls" | "hoops";
+export type LpEarrings = LpEarringCode;
 export const LP_EARRINGS: LpEarrings[] = ["none", "pearls", "hoops"];
 /** La cara de siempre (la que tiene cuando no parpadea ni habla): las expresiones del pipeline. */
-export type LpFace = "neutral" | "happy" | "cheeky" | "proud" | "angry" | "surprised" | "doubt" | "fedup" | "worried";
+export type LpFace = LpFaceCode;
 export const LP_FACES: LpFace[] = ["neutral", "happy", "cheeky", "proud", "angry", "surprised", "doubt", "fedup", "worried"];
 /** Los ajustes del cuerpo (−1…1; 0 = el término medio del reparto). */
-export type LpBodyKey = "height" | "width" | "belly" | "face" | "nose";
+export type LpBodyKey = LpBodyCodeKey;
 export const LP_BODY: LpBodyKey[] = ["height", "width", "belly", "face", "nose"];
 /** Los colores que se eligen: la prenda de arriba, su detalle, abajo, los zapatos, las piernas (medias o piel) y la corbata. */
-export type LpColor = "top" | "top2" | "bottom" | "shoes" | "legs" | "tie";
+export type LpColor = LpColorCodeKey;
 export const LP_COLORS: LpColor[] = ["top", "top2", "bottom", "shoes", "legs", "tie"];
 
 export interface LpRecipe {
@@ -169,6 +185,15 @@ export function cleanLp(r: Partial<LpRecipe> | null | undefined): LpRecipe {
     bottom: pick(r?.bottom, LP_BOTTOMS, "pants"),
     colors,
   };
+}
+
+/** El código corto de una receta (lo que viaja en la sesión de un invitado: `HELLO.avatar_lp`). */
+export const lpCode = (r: Partial<LpRecipe>): string => encodeLp(cleanLp(r));
+
+/** La receta de un código (o `null` si no lo es). */
+export function lpFromCode(code: string | null | undefined): LpRecipe | null {
+  const l = code ? decodeLp(code) : null;
+  return l ? cleanLp({ v: 1, style: "lp", ...l }) : null;
 }
 
 /** Una al azar (con algo de gracia: colores de la paleta y el cuerpo sin pasarse). */

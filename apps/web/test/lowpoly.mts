@@ -12,7 +12,8 @@ import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { ASSET_BUDGETS } from "@xenxo/assets";
 import { buildLp, LP_BONES, _shapes, type V3 } from "../src/fundas/lowpoly/build.ts";
-import { cleanLp, LP_PRESETS, randomLp, type LpRecipe } from "../src/fundas/lowpoly/recipe.ts";
+import { cleanLp, LP_BODY, LP_BOTTOMS, LP_EARRINGS, LP_FACES, LP_GLASSES, LP_HAIRS, LP_PRESETS, LP_TOPS, lpCode, lpFromCode, randomLp, type LpRecipe } from "../src/fundas/lowpoly/recipe.ts";
+import { decodeLp, LP_BOTTOM_CODES, LP_CODE_RE, LP_EARRING_CODES, LP_FACE_CODES, LP_GLASSES_CODES, LP_HAIR_CODES, LP_TOP_CODES } from "@xenxo/protocol";
 import { lpObjects } from "../src/fundas/lowpoly/three.ts";
 import { _tables } from "../src/fundas/lowpoly/faces.ts";
 import { addSprings } from "../src/world/springs.ts";
@@ -150,6 +151,41 @@ console.log("\nLas caras: las del vídeo (lp2_caras.py → reparto.json)");
   check(!nuevas.length, nuevas.length ? `caras nuevas en el vídeo (tráelas a faces.ts o apúntalas en LEFT_FACES con su porqué): ${nuevas.join(", ")}` : `las que no se traen, con su porqué: ${Object.keys(LEFT_FACES).join(", ")}`);
   const viejas = Object.keys(LEFT_FACES).filter((k) => !(k in v.OJOS));
   check(!viejas.length, viejas.length ? `LEFT_FACES con caras que ya no están en el vídeo: ${viejas.join(", ")}` : "y ninguna de esas ha desaparecido del vídeo");
+}
+
+console.log("\nEl código (lo que lleva en su sesión quien entra sin cuenta: HELLO.avatar_lp)");
+{
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  check(
+    same(LP_FACES, LP_FACE_CODES) && same(LP_HAIRS, LP_HAIR_CODES) && same(LP_TOPS, LP_TOP_CODES) && same(LP_BOTTOMS, LP_BOTTOM_CODES) && same(LP_GLASSES, LP_GLASSES_CODES) && same(LP_EARRINGS, LP_EARRING_CODES),
+    "lo que se elige en el configurador es lo que sabe decir el código (protocolo)",
+  );
+  // Lo que falta del cuerpo es 0: igual que lo que manda el código.
+  const norm = (r: LpRecipe) => JSON.stringify({ ...r, body: Object.fromEntries(LP_BODY.map((k) => [k, r.body[k] ?? 0])) });
+  const all = [...LP_PRESETS.map((p) => p.recipe), ...recipes.map((x) => x.r)];
+  const bad = all.filter((r) => {
+    const c = lpCode(r);
+    const back = lpFromCode(c);
+    return !LP_CODE_RE.test(c) || !back || norm(back) !== norm(cleanLp(r));
+  });
+  check(!bad.length, bad.length ? `${bad.length} recetas no vuelven igual del código` : `ida y vuelta de ${all.length} recetas, cada una en ${lpCode(all[0]!).length} caracteres`);
+  // A mano, para no depender del propio código: 36 bytes en base64url.
+  const b64 = (b: number[]) => {
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let s = "";
+    for (let i = 0; i < b.length; i += 3) {
+      const n = (b[i]! << 16) | (b[i + 1]! << 8) | b[i + 2]!;
+      s += A[(n >> 18) & 63]! + A[(n >> 12) & 63]! + A[(n >> 6) & 63]! + A[n & 63]!;
+    }
+    return `lp1.${s}`;
+  };
+  const ok = Array.from({ length: 36 }, () => 0);
+  const withByte = (i: number, v: number) => b64(ok.map((x, j) => (j === i ? v : x)));
+  check(!!decodeLp(b64(ok)), "el código más pequeño (todo a cero) es una receta");
+  check(
+    !decodeLp(withByte(0, 201)) && !decodeLp(withByte(8, LP_FACE_CODES.length)) && !decodeLp(withByte(9, LP_HAIR_CODES.length)) && !decodeLp(withByte(13, 4)) && !decodeLp("lp1.abc") && !decodeLp("lp2." + "A".repeat(48)),
+    "uno con un valor que no existe, corto o de otra versión, no",
+  );
 }
 
 console.log("\nLa receta");

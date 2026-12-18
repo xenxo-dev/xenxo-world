@@ -31,7 +31,9 @@ import {
   type PreparedModel,
 } from "../net/account";
 import { reconnect } from "../net/session";
-import { AVATAR_PRESETS, presetByHash, setChosenPreset, useChosenPreset } from "../world/presets";
+import { AVATAR_PRESETS, presetByHash, setChosenPreset, setGuestLp, useChosenPreset, useGuestLp } from "../world/presets";
+import { LP_PRESETS, lpCode, lpFromCode, type LpRecipe } from "../fundas/lowpoly/recipe";
+import { useLpUrl } from "../world/lp-avatar";
 import type { PreviewPose } from "./AvatarPreview";
 import { CardSettings } from "./CardSettings";
 import { JamAdmin } from "./JamAdmin";
@@ -228,7 +230,32 @@ function CarPaints() {
   );
 }
 
-type Look = { hash: string; name: string; own: boolean };
+/** `lp`: una funda low-poly (el código de su receta); su `hash` es entonces `lp:` y el código. */
+type Look = { hash: string; name: string; own: boolean; lp?: string };
+
+/** Los personajes de «El Bloque» (low-poly), con su código: se los pone cualquiera, también sin cuenta. */
+const LP_LOOKS = LP_PRESETS.map((p) => ({ id: p.id, code: lpCode(p.recipe), recipe: p.recipe }));
+const lpName = (id: string) => {
+  const k = `funda.lp.preset.${id}` as Key;
+  const s = t(k);
+  return s === k ? id : s;
+};
+
+/** La miniatura de una low-poly (sin imágenes: sus colores de piel, pelo y ropa). */
+function LpToken({ code }: { code: string }) {
+  const r = lpFromCode(code);
+  if (!r) return null;
+  const legs = r.bottom === "skirt" || r.bottom === "shorts" ? r.colors.legs : r.colors.bottom;
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden className="h-12 w-12">
+      <rect x="18" y="44" width="11" height="16" rx="3" fill={legs} />
+      <rect x="35" y="44" width="11" height="16" rx="3" fill={legs} />
+      <rect x="14" y="30" width="36" height="18" rx="7" fill={r.colors.top} />
+      <circle cx="32" cy="20" r="13" fill={r.skin} />
+      {r.hair !== "bald" && <path d="M19 18 a13 13 0 0 1 26 0 q-13 -5 -26 0z" fill={r.hairColor} />}
+    </svg>
+  );
+}
 
 /**
  * Tu personaje: vista previa (girable, con gestos), tus personajes propios (hasta 3) y los de
@@ -248,8 +275,9 @@ function Wardrobe() {
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  /** Configurador abierto (para una nueva o para editar una con su receta). */
-  const [studio, setStudio] = useState<{ editing: FundaEditing | null } | null>(null);
+  /** Configurador abierto (para una nueva, para editar una con su receta o desde un personaje low-poly). */
+  const [studio, setStudio] = useState<{ editing: FundaEditing | null; start?: LpRecipe | null } | null>(null);
+  const guestLpCode = useGuestLp();
   /** Receta de la funda propia que se ve (si se hizo en el configurador). */
   const [recipeOf, setRecipeOf] = useState<FundaEditing | null>(null);
 
@@ -268,10 +296,15 @@ function Wardrobe() {
     };
   }, [user?.id, version]);
 
-  const worn = user ? user.avatar_hash : (chosen?.hash ?? null);
+  // Sin cuenta, la low-poly (si lleva una) manda sobre la de serie.
+  const worn = user ? user.avatar_hash : guestLpCode ? `lp:${guestLpCode}` : (chosen?.hash ?? null);
   const own: Look[] = (skins ?? []).map((k, i) => ({ hash: k.hash, name: k.label || t("wardrobe.slot", { n: i + 1 }), own: true }));
   const presets: Look[] = AVATAR_PRESETS.map((p) => ({ hash: p.hash, name: p.name, own: false }));
-  const all = [...own, ...presets];
+  const lpLooks: Look[] = LP_LOOKS.map((l) => ({ hash: `lp:${l.code}`, name: lpName(l.id), own: false, lp: l.code }));
+  // La low-poly que se hizo un invitado en el configurador (si no es una de la serie tal cual).
+  const mineLp: Look | null = !user && guestLpCode && !LP_LOOKS.some((l) => l.code === guestLpCode) ? { hash: `lp:${guestLpCode}`, name: t("wardrobe.lpYours"), own: false, lp: guestLpCode } : null;
+  const lpAll = mineLp ? [mineLp, ...lpLooks] : lpLooks;
+  const all = [...own, ...lpAll, ...presets];
   const shownHash = selected ?? worn ?? AVATAR_PRESETS[0]!.hash;
   const shown = all.find((l) => l.hash === shownHash) ?? { hash: shownHash, name: t("wardrobe.yours"), own: true };
   const isWorn = shown.hash === worn;
@@ -308,12 +341,19 @@ function Wardrobe() {
   const wear = (look: Look) =>
     run(async () => {
       if (user) await setAvatar(look.hash);
-      else {
+      else if (look.lp) {
+        // Sin subir nada: su código viaja en la sesión y cada cliente la monta.
+        setGuestLp(look.lp);
+        reconnect();
+      } else {
+        setGuestLp(null);
         setChosenPreset(AVATAR_PRESETS.find((p) => p.hash === look.hash)?.id ?? null);
         reconnect();
       }
       setSelected(null);
     }, t("avatar.done"));
+  const lpUrl = useLpUrl(shown.lp);
+  const previewUrl = shown.lp ? lpUrl : assetUrl(shown.hash);
 
   return (
     <div className="grid gap-4 sm:grid-cols-[minmax(0,15rem)_1fr]">
@@ -321,12 +361,12 @@ function Wardrobe() {
       <div className={`${card} flex flex-col overflow-hidden`}>
         <div className="relative aspect-square w-full sm:aspect-[4/5] bg-[radial-gradient(circle_at_50%_75%,rgb(62_230_255/0.14),transparent_65%)]">
           {/* Con el configurador abierto (tapa toda la pantalla), esta vista no se dibuja detrás. */}
-          {!studio && (
+          {!studio && previewUrl && (
             <Suspense fallback={null}>
-              <AvatarPreview url={assetUrl(shown.hash)} pose={pose} onState={setView} />
+              <AvatarPreview url={previewUrl} pose={pose} onState={setView} />
             </Suspense>
           )}
-          {view !== "ready" && (
+          {(view !== "ready" || !previewUrl) && (
             <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-cal/50">
               {view === "error" ? t("wardrobe.previewError") : t("wardrobe.loading")}
             </p>
@@ -348,9 +388,19 @@ function Wardrobe() {
         <div className="border-t border-cal/10 p-3">
           {isWorn ? (
             <p className="text-center text-sm text-neon-suave">✓ {t("wardrobe.wearing")}</p>
+          ) : shown.lp && user ? (
+            // Con cuenta, una low-poly se guarda en el armario como cualquier funda (desde el configurador).
+            <Button variant="primary" className="w-full" onClick={() => setStudio({ editing: null, start: lpFromCode(shown.lp) })}>
+              {t("wardrobe.lpMakeOwn")}
+            </Button>
           ) : (
             <Button variant="primary" className="w-full" disabled={busy || (shown.own && !user)} onClick={() => void wear(shown)}>
               {t("wardrobe.wear")}
+            </Button>
+          )}
+          {shown.lp && !user && (
+            <Button className="mt-2 w-full" onClick={() => setStudio({ editing: null, start: lpFromCode(shown.lp) })}>
+              {t("wardrobe.lpCustomize")}
             </Button>
           )}
           {recipeOf && recipeOf.hash === shown.hash && (
@@ -372,8 +422,14 @@ function Wardrobe() {
           <Suspense fallback={null}>
             <FundaStudio
               editing={studio.editing}
+              start={studio.start ?? null}
               full={own.length >= max}
               onClose={() => setStudio(null)}
+              onWorn={() => {
+                setStudio(null);
+                setSelected(null);
+                setNote({ tone: "ok", text: t("funda.lp.worn") });
+              }}
               onSaved={(hash) => {
                 setSelected(hash);
                 setStudio(null);
@@ -465,6 +521,31 @@ function Wardrobe() {
             onClose={() => setAdding(false)}
           />
         )}
+
+        {/* Los personajes de «El Bloque» (low-poly): sin cuenta también */}
+        <p className="mb-1 mt-6 text-sm font-medium text-cal/80">{t("wardrobe.lpTitle")}</p>
+        <p className="mb-2 text-xs text-cal/50">{t(user ? "wardrobe.lpNoteUser" : "wardrobe.lpNote")}</p>
+        <div className="grid grid-cols-4 gap-2">
+          {lpAll.map((look) => {
+            const on = look.hash === shown.hash;
+            return (
+              <button
+                key={look.hash}
+                onClick={() => setSelected(look.hash)}
+                aria-pressed={on}
+                className={`flex aspect-square w-full flex-col items-center justify-center gap-0.5 rounded-xl border bg-gradient-to-b from-cal/[0.08] to-transparent p-1 text-center transition ${
+                  on ? "border-neon ring-2 ring-neon/40" : "border-cal/10 hover:border-cal/30"
+                }`}
+              >
+                <LpToken code={look.lp!} />
+                <span className="line-clamp-2 text-xs text-cal/90">
+                  {look.name}
+                  {look.hash === worn ? " ✓" : ""}
+                </span>
+              </button>
+            );
+          })}
+        </div>
 
         {/* De serie */}
         <p className="mb-2 mt-6 text-sm font-medium text-cal/80">{t("wardrobe.presets")}</p>
