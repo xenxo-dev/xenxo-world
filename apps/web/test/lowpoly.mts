@@ -2,8 +2,9 @@
  * Prueba de las fundas low-poly sin navegador (fundas/lowpoly/): las formas cerradas y hacia fuera,
  * cada personaje de la serie y muchos al azar (sin NaN, dentro del presupuesto de avatar, con todos los
  * huesos de VRM en pose T y cada vértice con un hueso que existe), que los personajes sean los del
- * pipeline (reparto.json), que la receta se limpie de cualquier cosa, que el pelo con física del mundo
- * no les ponga cadenas (sus piezas son rígidas) y la boca al hablar en el chat (people/mouth.ts).
+ * pipeline (reparto.json), que las caras sean las del vídeo (sus tablas, en reparto.json: las que no se
+ * traen, en LEFT_FACES con su porqué), que la receta se limpie de cualquier cosa, que el pelo con física
+ * del mundo no les ponga cadenas (sus piezas son rígidas) y la boca al hablar en el chat (people/mouth.ts).
  *
  *   npm run test:lowpoly -w @xenxo/web
  */
@@ -13,6 +14,7 @@ import { ASSET_BUDGETS } from "@xenxo/assets";
 import { buildLp, LP_BONES, _shapes, type V3 } from "../src/fundas/lowpoly/build.ts";
 import { cleanLp, LP_PRESETS, randomLp, type LpRecipe } from "../src/fundas/lowpoly/recipe.ts";
 import { lpObjects } from "../src/fundas/lowpoly/three.ts";
+import { _tables } from "../src/fundas/lowpoly/faces.ts";
 import { addSprings } from "../src/world/springs.ts";
 import { mouthAt, mouthsOf } from "../src/world/people/mouth.ts";
 import { planSay, seedOf } from "../src/world/people/talk.ts";
@@ -99,6 +101,55 @@ console.log("\nLos de la serie: los del pipeline (reparto.json)");
   const est = LP_PRESETS.find((p) => p.id === "estafador")!.recipe;
   check(est.top === "suit" && est.glasses === "sun" && est.mustache && est.hair === "slick", "el Estafador: traje, gafas de sol, bigote y engominado");
   check(LP_PRESETS.find((p) => p.id === "paqui")!.recipe.top === "housecoat" && LP_PRESETS.find((p) => p.id === "abuela")!.recipe.earrings === "pearls", "Paqui con su bata y la Abuela con sus perlas");
+}
+
+/**
+ * Las caras del vídeo (lp2_caras.OJOS) que no se traen, con su porqué. Las de siempre que se eligen son
+ * nueve (y las expresiones de VRM salen de ellas); estas son de un momento, para actuar en una escena.
+ * Una cara nueva del vídeo se trae a faces.ts (si se va a poder elegir o hace falta para una expresión)
+ * o se apunta aquí y en tools/lowpoly/README.md.
+ */
+const LEFT_FACES: Record<string, string> = {
+  rabia: "de un momento; como cara de siempre ya está «enfado»",
+  boquiabierto: "de un momento; como cara de siempre ya está «sorpresa»",
+  suplica: "de un momento (suplicar, con los ojos brillantes)",
+  esceptica: "casi igual que «duda», que sí está",
+  malvada: "de un momento (el malo de la escena)",
+  verguenza: "de un momento (con colorete)",
+  agotado: "de un momento (con ojeras)",
+};
+
+/** Igual en todo, sin mirar el orden de las claves (los números, como números: 1.0 es 1). */
+function same(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => same(v, b[i]));
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => k in b && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  }
+  return a === b;
+}
+
+console.log("\nLas caras: las del vídeo (lp2_caras.py → reparto.json)");
+{
+  type Tablas = { TINTA: number[]; BLANCO: number[]; OJOS: Record<string, unknown>; BOCA: Record<string, string>; HUMOR: Record<string, string>; MIRADA: Record<string, number[]> };
+  const v = (JSON.parse(readFileSync(new URL("../src/fundas/lowpoly/reparto.json", import.meta.url), "utf8")) as { caras: Tablas }).caras;
+  const t = _tables;
+  const rgb = (s: string) => (s.match(/\d+/g) ?? []).map(Number);
+  check(same(rgb(t.TINTA), v.TINTA.slice(0, 3)) && same(rgb(t.BLANCO), v.BLANCO.slice(0, 3)), `la tinta y el blanco: ${t.TINTA} y ${t.BLANCO}`);
+  check(same(t.MIRADA, v.MIRADA), "hacia dónde miran");
+  const mine = Object.keys(t.OJOS);
+  const eyes = mine.filter((k) => !same(t.OJOS[k], v.OJOS[k]));
+  check(!eyes.length, eyes.length ? `ojos distintos de los del vídeo: ${eyes.join(", ")}` : `los ojos de ${mine.length} caras, como en el vídeo`);
+  const bocas = mine.filter((k) => t.BOCA[k] !== v.BOCA[k] || (t.HUMOR[k] ?? "n") !== (v.HUMOR[k] ?? "n"));
+  check(!bocas.length, bocas.length ? `la boca (callada o al hablar) distinta de la del vídeo: ${bocas.join(", ")}` : "y sus bocas, calladas y al hablar");
+  const draw = mine.filter((k) => !t.QUIET.includes(t.BOCA[k] ?? "linea"));
+  check(!draw.length, draw.length ? `bocas que faces.ts no sabe dibujar: ${draw.map((k) => `${k} → ${t.BOCA[k]}`).join(", ")}` : "todas sus bocas se saben dibujar");
+  const faces = Object.values(t.FACE).filter((f) => !(f in t.OJOS));
+  check(!faces.length, faces.length ? `caras que se eligen sin sus ojos: ${faces.join(", ")}` : "las nueve que se eligen tienen sus ojos");
+  const nuevas = Object.keys(v.OJOS).filter((k) => !(k in t.OJOS) && !(k in LEFT_FACES));
+  check(!nuevas.length, nuevas.length ? `caras nuevas en el vídeo (tráelas a faces.ts o apúntalas en LEFT_FACES con su porqué): ${nuevas.join(", ")}` : `las que no se traen, con su porqué: ${Object.keys(LEFT_FACES).join(", ")}`);
+  const viejas = Object.keys(LEFT_FACES).filter((k) => !(k in v.OJOS));
+  check(!viejas.length, viejas.length ? `LEFT_FACES con caras que ya no están en el vídeo: ${viejas.join(", ")}` : "y ninguna de esas ha desaparecido del vídeo");
 }
 
 console.log("\nLa receta");

@@ -359,3 +359,8 @@ export function drawFaceSheets(face: LpFace): { eyes: HTMLCanvasElement; mouth: 
     mouth: sheet(MOUTH_CELLS, (c, n) => drawMouth(c, mouthOf[n as keyof typeof MOUTH_CELLS], L)),
   };
 }
+
+/** Las bocas calladas que sabe dibujar `drawMouth`. */
+const QUIET = ["linea", "sonrisa", "media", "torcida", "triste", "zigzag", "o", "abierta"];
+/** Para la prueba (test:lowpoly): las tablas del vídeo que se usan aquí, para compararlas con las de reparto.json. */
+export const _tables = { OJOS, BOCA, HUMOR, MIRADA, TINTA, BLANCO, FACE, QUIET };

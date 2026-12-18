@@ -7,7 +7,8 @@
  * Los personajes de la serie son puntos de partida (`LP_PRESETS`): sus números son los de `REPARTO`
  * en el pipeline, pasados a −1…1 (tools/lowpoly lee ese archivo sin ejecutarlo).
  */
-import reparto from "./reparto.json";
+// Solo los personajes: lo demás de reparto.json (las tablas de las caras, las huellas) es para las pruebas.
+import { cast as REPARTO } from "./reparto.json";
 
 export type LpHair = "spiky" | "slick" | "bun" | "curlers" | "buzz" | "bald" | "bob" | "ponytail";
 export const LP_HAIRS: LpHair[] = ["spiky", "slick", "bun", "curlers", "bob", "ponytail", "buzz", "bald"];
@@ -132,7 +133,7 @@ function fromCast(id: string, c: Cast): LpRecipe {
 }
 
 /** Los personajes de la serie, en el orden del reparto. */
-export const LP_PRESETS: { id: string; recipe: LpRecipe }[] = Object.entries(reparto.cast as Record<string, Cast>).map(([id, c]) => ({ id, recipe: fromCast(id, c) }));
+export const LP_PRESETS: { id: string; recipe: LpRecipe }[] = Object.entries(REPARTO as Record<string, Cast>).map(([id, c]) => ({ id, recipe: fromCast(id, c) }));
 
 export function defaultLp(): LpRecipe {
   return structuredClone(LP_PRESETS.find((p) => p.id === "cunado")?.recipe ?? LP_PRESETS[0]!.recipe);

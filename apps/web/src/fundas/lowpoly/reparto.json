@@ -1,6 +1,10 @@
 {
   "leido": "2026-12-17",
-  "fuente": "bench/xen_toon/reparto_lp2.py",
+  "fuente": {
+    "reparto": "bench/xen_toon/reparto_lp2.py",
+    "formas": "bench/xen_toon/personajes.py",
+    "caras": "video_pipeline/shorts/lp2_caras.py"
+  },
   "cast": {
     "abuela": {
       "piel": "#e7b6a0",
@@ -64,14 +68,268 @@
       "ancho": 1.05
     }
   },
+  "caras": {
+    "TINTA": [
+      26,
+      18,
+      24,
+      255
+    ],
+    "BLANCO": [
+      250,
+      250,
+      252,
+      255
+    ],
+    "OJOS": {
+      "neutra": {
+        "abre": 1.0,
+        "arriba": 0.12,
+        "abajo": 0.0,
+        "ceja": 0.0,
+        "giro": 0,
+        "pupila": 1.0
+      },
+      "feliz": {
+        "abre": 1.0,
+        "arriba": 0.0,
+        "abajo": 0.3,
+        "ceja": 0.02,
+        "giro": -8,
+        "pupila": 1.1
+      },
+      "risa": {
+        "arco": 1,
+        "ceja": 0.03,
+        "giro": -6
+      },
+      "orgullo": {
+        "arco": -1,
+        "ceja": 0.035,
+        "giro": -4
+      },
+      "enfado": {
+        "abre": 1.0,
+        "arriba": 0.26,
+        "abajo": 0.12,
+        "ceja": -0.035,
+        "giro": 24,
+        "pupila": 0.85,
+        "inclina": 16
+      },
+      "rabia": {
+        "abre": 1.12,
+        "arriba": 0.2,
+        "abajo": 0.16,
+        "ceja": -0.035,
+        "giro": 30,
+        "pupila": 0.5,
+        "inclina": 20
+      },
+      "sorpresa": {
+        "abre": 1.2,
+        "arriba": 0.0,
+        "abajo": 0.0,
+        "ceja": 0.055,
+        "giro": -5,
+        "pupila": 0.72
+      },
+      "boquiabierto": {
+        "abre": 1.32,
+        "arriba": 0.0,
+        "abajo": 0.0,
+        "ceja": 0.075,
+        "giro": -10,
+        "pupila": 0.42
+      },
+      "preocupada": {
+        "abre": 1.0,
+        "arriba": 0.1,
+        "abajo": 0.0,
+        "ceja": 0.02,
+        "giro": -22,
+        "pupila": 0.85,
+        "inclina": -10
+      },
+      "suplica": {
+        "abre": 1.2,
+        "arriba": 0.0,
+        "abajo": 0.06,
+        "ceja": 0.03,
+        "giro": -26,
+        "pupila": 1.4,
+        "brillo": 1.6
+      },
+      "duda": {
+        "abre": 1.0,
+        "arriba": [
+          0.36,
+          0.06
+        ],
+        "abajo": 0.05,
+        "ceja": [
+          -0.015,
+          0.055
+        ],
+        "giro": [
+          8,
+          -10
+        ],
+        "pupila": 0.95
+      },
+      "esceptica": {
+        "abre": 1.0,
+        "arriba": [
+          0.5,
+          0.2
+        ],
+        "abajo": 0.12,
+        "ceja": [
+          -0.02,
+          0.06
+        ],
+        "giro": [
+          10,
+          -12
+        ],
+        "pupila": 0.95
+      },
+      "harta": {
+        "abre": 1.0,
+        "arriba": 0.52,
+        "abajo": 0.05,
+        "ceja": -0.004,
+        "giro": 2,
+        "pupila": 0.95
+      },
+      "picara": {
+        "abre": 1.0,
+        "arriba": [
+          0.22,
+          0.4
+        ],
+        "abajo": 0.22,
+        "ceja": [
+          0.05,
+          -0.012
+        ],
+        "giro": [
+          -8,
+          12
+        ],
+        "pupila": 1.0
+      },
+      "malvada": {
+        "abre": 1.0,
+        "arriba": 0.38,
+        "abajo": 0.2,
+        "ceja": -0.02,
+        "giro": 22,
+        "pupila": 0.8,
+        "inclina": 14
+      },
+      "verguenza": {
+        "abre": 0.95,
+        "arriba": 0.18,
+        "abajo": 0.16,
+        "ceja": 0.015,
+        "giro": -20,
+        "pupila": 0.8,
+        "colorete": 1
+      },
+      "agotado": {
+        "abre": 0.95,
+        "arriba": 0.48,
+        "abajo": 0.16,
+        "ceja": 0.0,
+        "giro": -16,
+        "pupila": 0.8,
+        "ojeras": 1
+      }
+    },
+    "BOCA": {
+      "neutra": "linea",
+      "feliz": "sonrisa",
+      "risa": "abierta",
+      "orgullo": "media",
+      "enfado": "triste",
+      "rabia": "dientes",
+      "sorpresa": "o",
+      "boquiabierto": "caida",
+      "preocupada": "zigzag",
+      "suplica": "morros",
+      "duda": "torcida",
+      "esceptica": "torcida",
+      "harta": "linea",
+      "picara": "media",
+      "malvada": "media",
+      "verguenza": "zigzag",
+      "agotado": "triste"
+    },
+    "HUMOR": {
+      "feliz": "f",
+      "risa": "f",
+      "orgullo": "f",
+      "picara": "f",
+      "malvada": "f",
+      "enfado": "e",
+      "rabia": "e",
+      "harta": "e",
+      "preocupada": "e",
+      "suplica": "e",
+      "agotado": "e"
+    },
+    "MIRADA": {
+      "c": [
+        0,
+        0
+      ],
+      "i": [
+        -1,
+        0
+      ],
+      "d": [
+        1,
+        0
+      ],
+      "a": [
+        0,
+        -0.9
+      ],
+      "b": [
+        0,
+        0.9
+      ]
+    }
+  },
   "codigo": {
-    "def persona": "a8a664e54ba658a8",
-    "persona: inicio": "2958e41e3326c345",
-    "persona: la cabeza": "f586ab2187039ad7",
-    "persona: el pelo": "d2c2215a9538581d",
-    "persona: las gafas": "e7231948fca84a77",
-    "persona: el cuerpo": "f56e97226e6d9620",
-    "persona: brazos y piernas": "4375fa60c7d5734b",
-    "def juntar": "4176aba74330cbd1"
+    "reparto": {
+      "def persona": "a8a664e54ba658a8",
+      "persona: inicio": "2958e41e3326c345",
+      "persona: la cabeza": "f586ab2187039ad7",
+      "persona: el pelo": "d2c2215a9538581d",
+      "persona: las gafas": "e7231948fca84a77",
+      "persona: el cuerpo": "f56e97226e6d9620",
+      "persona: brazos y piernas": "4375fa60c7d5734b",
+      "def juntar": "4176aba74330cbd1",
+      "cómo usa personajes.py": "c43b9b8f783cdc35"
+    },
+    "formas": {
+      "def material": "6a3546026fec950d",
+      "def objeto": "245fc2875fb27f8b",
+      "def esfera": "d2d81c872736f92e",
+      "def tubo": "fc6f4af31213f3c7",
+      "def caja": "ac737b620846ab8b"
+    },
+    "caras": {
+      "def _par": "8fad9b18087ba291",
+      "def _girado": "d2ab1864958bb59b",
+      "def _ceja": "183719937455b62d",
+      "def ojos": "8bcbb6405d02127b",
+      "def _lengua": "24b2594cf771cc13",
+      "def boca": "42f4bc6ec76d66df",
+      "def _plana": "3298d0f8d6ad4043",
+      "def bocas_palabra": "19f2c7c42f8e19d4"
+    }
   }
 }
