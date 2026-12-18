@@ -17,7 +17,7 @@ import { activity, boost, sendActivity, useActivity } from "../net/activity-stor
 import { startLights } from "../net/round";
 import { boardTitle, scoreValue } from "../net/scores";
 import { useWorldVersion, world } from "../net/world-store";
-import { SIGN_FONT_URL, FONT_URL } from "./font";
+import { SIGN_FONT_URL, SIGN_SCALE, FONT_URL } from "./font";
 import { playerPos } from "./Player";
 import { raceBeep, turboSound } from "./vehicle/audio";
 import { carSpeed, drive, gridSpot } from "./vehicle/drive-state";
@@ -483,7 +483,7 @@ function Scoreboard({ entity }: { entity: Entity }) {
   return (
     <group position={pos} quaternion={tr.data.r}>
       <mesh geometry={panelGeo} material={PANEL_MAT} scale={[w, h, 1]} />
-      <Text font={SIGN_FONT_URL} fontSize={line * 1.4} color="#33ddff" anchorX="center" anchorY="top" position={[0, h / 2 - line * 0.6, 0.01]}>
+      <Text font={SIGN_FONT_URL} fontSize={line * 1.4 * SIGN_SCALE} color="#33ddff" anchorX="center" anchorY="top" position={[0, h / 2 - line * 0.6, 0.01]}>
         {boardTitle(sb.data.kind, sb.data.period)}
       </Text>
       <Text font={FONT_URL} fontSize={line * 0.8} color="#e8edf7" anchorX="left" anchorY="top" lineHeight={1.35} position={[-w / 2 + line, h / 2 - line * 2.6, 0.01]} maxWidth={w - 2 * line}>

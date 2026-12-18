@@ -3,8 +3,8 @@
 /*
  * El panel es un cristal oscuro sobre el mundo: base casi negra azulada, superficies algo más
  * claras, texto claro con dos grises legibles para lo secundario y el cian de los neones solo
- * para lo que se toca. Tipografías autoalojadas: Space Grotesk (titulares), Inter (texto) e
- * IBM Plex Mono (datos técnicos).
+ * para lo que se toca. Tipografías autoalojadas: Unbounded (la marca, titulares y carteles), Inter
+ * (texto) y JetBrains Mono (datos).
  */
 @theme {
   --color-noche: #080d19;
@@ -14,9 +14,9 @@
   --color-rosa: #ff4fd8;
   --color-muted: #94a3b8;
   --color-soft: #cbd5e1;
-  --font-display: "Space Grotesk", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Unbounded", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-cal: #f6f1e7;
   --color-terracota: #c8553d;
   --color-terracota-claro: #e07a5f;
@@ -41,14 +41,20 @@ body,
   overscroll-behavior: none;
 }
 
-/* Titulares, nombres de distritos y la marca: Space Grotesk. */
+/*
+ * La marca, los titulares y los nombres de los distritos: Unbounded. Es ancha y de ojo grande: con
+ * `font-size-adjust` su altura de la x es la mitad del tamaño (a 0,876 de lo pedido), así ocupa
+ * casi lo mismo que la letra de antes y nada se sale de su sitio (los navegadores que no lo
+ * entienden la ponen un poco más grande, sin más).
+ */
 .display {
   font-family: var(--font-display);
   font-weight: 700;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
+  font-size-adjust: 0.5;
 }
 
-/* Datos técnicos y etiquetas de sección: IBM Plex Mono. */
+/* Datos técnicos y etiquetas de sección: JetBrains Mono. */
 .meta {
   font-family: var(--font-mono);
   font-weight: 500;
@@ -190,6 +196,60 @@ body,
 }
 .neon-tube:active {
   transform: scale(0.98);
+}
+
+/*
+ * La portada del panel (panel/Nexo.tsx): arriba, una foto de verdad del nexo (la de la vista previa
+ * de los enlaces) que se funde con la tarjeta; el titular entra un poco en ella.
+ */
+.hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  border: 1px solid rgb(155 234 255 / 0.14);
+  background:
+    radial-gradient(circle at 100% 100%, rgb(255 79 216 / 0.1), transparent 50%),
+    #0c1322;
+}
+/* Más ancha que la foto y apoyada en su borde de abajo: el logo queda hacia la mitad, a la vista. */
+.hero-shot {
+  position: relative;
+  aspect-ratio: 16 / 7;
+  overflow: hidden;
+}
+@media (min-width: 640px) {
+  .hero-shot {
+    aspect-ratio: 16 / 6;
+  }
+}
+.hero-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 100%;
+}
+.hero-shot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(12 19 34 / 0) 52%, rgb(12 19 34 / 0.85) 86%, #0c1322);
+}
+.hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  border: 1px solid rgb(155 234 255 / 0.16);
+  background: rgb(19 29 48 / 0.7);
+  padding: 0.3rem 0.7rem 0.3rem 0.55rem;
+  font-size: 13px;
+  color: var(--color-soft);
+}
+.hero-chip svg {
+  height: 1rem;
+  width: 1rem;
+  color: var(--color-neon-suave);
 }
 
 /* Celosía de azulejo (una pieza de 24 px dibujada en SVG): fondo del lateral. */

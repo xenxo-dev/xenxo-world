@@ -1149,7 +1149,8 @@ await scenario("nexo y distritos: el nexo lleva a la plaza y a los distritos, y 
     | { to: { kind: string; chunk_id?: string }; size: number[] }
     | undefined;
   assert(toPlaza?.to.kind === "chunk" && toPlaza.to.chunk_id === PLACES.plaza, "falta el portal del nexo a la plaza");
-  assert(c.snapshot.entities.some((e) => e.entity_id === "nexo_letters"), "faltan las letras del suelo del nexo");
+  const logo = c.snapshot.entities.find((e) => e.entity_id === "nexo_logo");
+  assert(logo?.components["mesh@1"] && logo.components["collider@1"], "falta el logo de pie del nexo (con lo que choca)");
   const toArcade = c.snapshot.entities.find((e) => e.entity_id === "nexo_portal_arcade")?.components["portal@1"] as { to: { chunk_id?: string } } | undefined;
   assert(toArcade?.to.chunk_id === "c_1_0", "falta el portal del nexo al distrito Arcade");
   const arcadePortal = c.snapshot.entities.find((e) => e.entity_id === "nexo_portal_arcade")?.components["portal@1"] as { color?: string; cover?: string } | undefined;

@@ -17,7 +17,7 @@ import { t, useLang } from "../i18n";
 import { canTag, heldAtStart, playing, tagClock, touchTarget, type TagState } from "../net/tag";
 import { tag, tagHold, useTag } from "../net/tag-store";
 import { useWorldVersion, world } from "../net/world-store";
-import { SIGN_FONT_URL } from "./font";
+import { SIGN_FONT_URL, SIGN_SCALE } from "./font";
 import { remoteFeet } from "./people/where";
 import { self } from "./self";
 import { tagBeep } from "./tag-audio";
@@ -99,10 +99,10 @@ function Lobby({ lobby }: { lobby: TagLobby }) {
       <mesh geometry={innerGeo} material={mats.inner} scale={lobby.radius} renderOrder={2} />
       <mesh ref={pulse} geometry={ringGeo} material={mats.pulse} renderOrder={2} />
       <Billboard ref={label} position={[0, 2.7, 0]}>
-        <Text font={SIGN_FONT_URL} fontSize={0.34} color={color} anchorX="center" anchorY="bottom" outlineWidth={0.012} outlineColor="#05070d">
+        <Text font={SIGN_FONT_URL} fontSize={0.34 * SIGN_SCALE} color={color} anchorX="center" anchorY="bottom" outlineWidth={0.012} outlineColor="#05070d">
           {t(lobby.mode === "tag" ? "tag.mode.tag" : "tag.mode.infection").toUpperCase()}
         </Text>
-        <Text font={SIGN_FONT_URL} fontSize={0.22} color="#f6f1e7" anchorX="center" anchorY="top" position={[0, -0.04, 0]} outlineWidth={0.01} outlineColor="#05070d">
+        <Text font={SIGN_FONT_URL} fontSize={0.22 * SIGN_SCALE} color="#f6f1e7" anchorX="center" anchorY="top" position={[0, -0.04, 0]} outlineWidth={0.01} outlineColor="#05070d">
           {ringLine(g, world.serverNow())}
         </Text>
       </Billboard>

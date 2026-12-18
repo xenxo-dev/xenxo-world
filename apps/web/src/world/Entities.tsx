@@ -8,7 +8,7 @@ import { assetUrl } from "../config";
 import { labelLang, useLang } from "../i18n";
 import { useWorldVersion, world } from "../net/world-store";
 import { useCollected } from "../net/activity-store";
-import { FONT_URL, NEON_FONT_URL, SIGN_FONT_URL } from "./font";
+import { FONT_URL, NEON_FONT_URL, SIGN_FONT_URL, SIGN_SCALE } from "./font";
 import type { Ambience, Features } from "./graphics";
 import { useFrame } from "@react-three/fiber";
 import { failedUrl, RETRY_MS, retryIn } from "./retry";
@@ -502,29 +502,42 @@ function HologramClock() {
 }
 
 /**
- * Cartel nítido (estilo "sign"): Space Grotesk del color dado, con un filo oscuro fino para que se
- * lea a distancia y en las gafas, y un brillo contenido (sin halos que emborronen las letras).
+ * Cartel (estilo "sign"): Unbounded, la letra de la marca, del color dado y con luz propia, sin el
+ * filo oscuro de antes (de lejos se comía las letras):
+ *  - De día, el color aclarado con un filo fino y difuminado de su mismo tono, muy oscuro, para
+ *    leerse sobre el cielo o una fachada clara.
+ *  - De noche con bloom (PC): el núcleo por encima de 1 y el bloom pone el halo.
+ *  - De noche sin bloom (VR, móvil): el halo lo hace un contorno difuminado de su mismo color.
+ * A `SIGN_SCALE` del tamaño pedido (ver font.ts): cabe donde cabía.
  */
 function SignLabel({ text, size, color, ambience, bloom, width }: { text: string; size: number; color: string; ambience: Ambience; bloom: boolean; width?: number }) {
   const night = ambience === "night";
+  const base = useMemo(() => new THREE.Color(color), [color]);
   const fill = useMemo(() => {
-    const c = new THREE.Color(color).lerp(WHITE, night ? 0.22 : 0.12);
-    return night && bloom ? c.multiplyScalar(1.15) : c;
-  }, [color, night, bloom]);
+    const c = base.clone().lerp(WHITE, night ? 0.4 : 0.35);
+    return night && bloom ? c.multiplyScalar(1.45) : c;
+  }, [base, night, bloom]);
+  // De día, un filo fino y difuminado del mismo tono, muy oscuro: separa la letra del fondo sin
+  // pesar (el de antes, casi negro y grueso, se comía las letras de lejos).
+  const rim = useMemo(() => base.clone().multiplyScalar(0.22), [base]);
+  const s = size * SIGN_SCALE;
+  const halo = night && !bloom;
   return (
     <Text
       font={SIGN_FONT_URL}
-      fontSize={size}
+      fontSize={s}
       color={fill}
       material-toneMapped={!(night && bloom)}
       anchorX="center"
       anchorY="middle"
       maxWidth={width}
       textAlign="center"
-      letterSpacing={0.01}
-      outlineWidth={size * 0.035}
-      outlineColor="#050913"
-      outlineOpacity={0.9}
+      lineHeight={1.15}
+      letterSpacing={-0.01}
+      outlineWidth={halo ? s * 0.05 : night ? 0 : s * 0.018}
+      outlineBlur={halo ? s * 0.3 : night ? 0 : s * 0.1}
+      outlineColor={halo ? base : rim}
+      outlineOpacity={halo ? 0.75 : night ? 0 : 0.75}
     >
       {text}
     </Text>
@@ -537,7 +550,8 @@ function SignLabel({ text, size, color, ambience, bloom, width }: { text: string
 
 const _fadeP = new THREE.Vector3();
 type FadeText = THREE.Object3D & { fillOpacity?: number; outlineOpacity?: number };
-const fadeBase = new WeakMap<FadeText, [number, number]>();
+// [opacidad de base del relleno, del contorno, y las últimas que puso el fundido].
+const fadeBase = new WeakMap<FadeText, [number, number, number, number]>();
 
 /**
  * Los textos secundarios (la descripción de una isla) solo se ven de cerca: así, desde lejos,
@@ -553,10 +567,14 @@ let fadeNow = 1;
 function applyFade(obj: THREE.Object3D) {
   const t = obj as FadeText;
   if (t.fillOpacity === undefined) return;
-  let base = fadeBase.get(t);
-  if (!base) fadeBase.set(t, (base = [t.fillOpacity, t.outlineOpacity ?? 1]));
-  t.fillOpacity = base[0] * fadeNow;
-  t.outlineOpacity = base[1] * fadeNow;
+  const fill = t.fillOpacity, out = t.outlineOpacity ?? 1;
+  let b = fadeBase.get(t);
+  if (!b) fadeBase.set(t, (b = [fill, out, fill, out]));
+  // Lo que no es lo último que puso el fundido lo ha puesto React (otro ambiente): es la base nueva.
+  if (fill !== b[2]) b[0] = fill;
+  if (out !== b[3]) b[1] = out;
+  b[2] = t.fillOpacity = b[0] * fadeNow;
+  b[3] = t.outlineOpacity = b[1] * fadeNow;
 }
 
 function Fader({ max, children }: { max: number; children: ReactNode }) {

@@ -6,7 +6,7 @@ import type { PlayerCard } from "../net/card";
 
 const W = 1200;
 const H = 630;
-const DISPLAY = '"Space Grotesk", "Inter Variable", system-ui, sans-serif';
+const DISPLAY = '"Unbounded", "Inter Variable", system-ui, sans-serif';
 const SANS = '"Inter Variable", system-ui, sans-serif';
 
 export interface CardTexts {
@@ -81,19 +81,23 @@ export async function renderCardImage(card: PlayerCard, texts: CardTexts, avatar
   ctx.textBaseline = "alphabetic";
 
   ctx.fillStyle = "#f4fbff";
-  ctx.font = `700 34px ${DISPLAY}`;
+  ctx.font = `700 30px ${DISPLAY}`;
   neon(ctx, "xenxo.io", x, 104, "#4fa3ff");
 
   ctx.fillStyle = "rgba(246,241,231,0.55)";
   ctx.font = `600 22px ${SANS}`;
   ctx.fillText(texts.title.toUpperCase(), x, 160);
 
+  // Unbounded es ancha: el número baja de tamaño si no cabe.
   ctx.fillStyle = "#9cc9ff";
-  ctx.font = `700 150px ${DISPLAY}`;
-  neon(ctx, `#${card.player_no}`, x - 6, 300, "#4fa3ff");
+  const no = `#${card.player_no}`;
+  let size = 130;
+  ctx.font = `700 ${size}px ${DISPLAY}`;
+  while (ctx.measureText(no).width > maxW && size > 60) ctx.font = `700 ${(size -= 6)}px ${DISPLAY}`;
+  neon(ctx, no, x - 6, 300, "#4fa3ff");
 
   ctx.fillStyle = "#f6f1e7";
-  ctx.font = `700 60px ${DISPLAY}`;
+  ctx.font = `700 52px ${DISPLAY}`;
   ctx.fillText(fit(ctx, card.name, maxW), x, 380);
 
   ctx.fillStyle = "rgba(246,241,231,0.7)";

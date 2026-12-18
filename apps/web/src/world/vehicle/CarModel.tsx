@@ -142,8 +142,8 @@ function paintOf(m: THREE.Material, color: string): THREE.Material {
 
 /**
  * La matrícula de cada coche: «XENXO» y el número de jugador de su dueño (cars.ts del protocolo), en
- * una textura de 512 × 128 como la del modelo, con la fuente de los rótulos (Space Grotesk, ya
- * cargada por la web). Una por texto: la comparten los coches que la llevan.
+ * una textura de 512 × 128 como la del modelo, con la fuente de la marca (Unbounded, ya cargada por
+ * la web). Una por texto: la comparten los coches que la llevan.
  */
 const plates = new Map<string, THREE.CanvasTexture>();
 function plateTexture(text: string): THREE.CanvasTexture {
@@ -171,15 +171,15 @@ function plateTexture(text: string): THREE.CanvasTexture {
     c.fillStyle = "#eef2f8";
     c.textAlign = "center";
     c.textBaseline = "middle";
-    let size = 76;
-    c.font = `700 ${size}px "Space Grotesk", sans-serif`;
-    while (c.measureText(text).width > 460 && size > 30) c.font = `700 ${(size -= 4)}px "Space Grotesk", sans-serif`;
+    let size = 68;
+    c.font = `700 ${size}px "Unbounded", sans-serif`;
+    while (c.measureText(text).width > 460 && size > 30) c.font = `700 ${(size -= 4)}px "Unbounded", sans-serif`;
     c.fillText(text, 256, 68);
     tex!.needsUpdate = true;
   };
   draw();
   // Si la fuente aún no estaba, se vuelve a pintar cuando llega.
-  void document.fonts?.load('700 76px "Space Grotesk"').then(draw, () => {});
+  void document.fonts?.load('700 68px "Unbounded"').then(draw, () => {});
   plates.set(text, tex);
   return tex;
 }

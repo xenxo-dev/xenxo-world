@@ -16,10 +16,18 @@ import tiltNeon from "@fontsource/tilt-neon/files/tilt-neon-latin-400-normal.wof
 
 export const NEON_FONT_URL: string = tiltNeon;
 
-// Carteles nítidos (estilo "sign") y nombres de distritos: Space Grotesk (SIL Open Font License).
-import spaceGrotesk from "@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff?url";
+// Carteles (estilo "sign"), nombres de distritos y marcadores: Unbounded, la letra de la marca (SIL
+// Open Font License).
+import unbounded from "@fontsource/unbounded/files/unbounded-latin-700-normal.woff?url";
 
-export const SIGN_FONT_URL: string = spaceGrotesk;
+export const SIGN_FONT_URL: string = unbounded;
+
+/**
+ * Unbounded es ancha y de ojo grande: a 0,85 del tamaño pedido su x mide lo que medía la de antes
+ * (la Space Grotesk) y un cartel ocupa casi lo mismo, así que lo que cabía en su marco sigue
+ * cabiendo. Lo usan todos los textos con SIGN_FONT_URL.
+ */
+export const SIGN_SCALE = 0.85;
 
 /* ------------------------------------------------------------------ */
 /* Letras de otros alfabetos sin salir de xenxo                         */
@@ -44,7 +52,7 @@ const has = (r: Ranges, c: number) => {
 };
 const BASE: Record<string, Ranges> = {
   [inter]: COVERAGE.interLatin,
-  [spaceGrotesk]: COVERAGE.spaceGrotesk,
+  [unbounded]: COVERAGE.unbounded,
   [tiltNeon]: COVERAGE.tiltNeon,
 };
 const EXTRA: [string, Ranges][] = [

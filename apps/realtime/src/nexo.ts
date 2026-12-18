@@ -20,7 +20,7 @@ import { SEED_ASSETS } from "./seed-assets";
  * La disposición sale de nexo-layout.json (la misma que usa la forja). Sube NEXO_SEED_VERSION
  * si cambias el significado de algo; los cambios de contenido se detectan solos por la huella.
  */
-export const NEXO_SEED_VERSION = 8;
+export const NEXO_SEED_VERSION = 9;
 
 export type { Seeded } from "./places";
 
@@ -221,14 +221,13 @@ export function nexoSeed(): Seeded[] {
   const usedSlots = Object.values(DISTRICT_SLOTS);
   ringRail("nexo_edge", CX, CZ, L.platform + 0.35, [...usedSlots.map((sl) => (360 * sl) / G.count), ...C.bridges]);
 
-  /* --- «xenxo» en luz, embutido en el suelo del círculo central --- */
-  out.push({
-    id: "nexo_letters",
-    components: {
-      "transform@1": { p: [L.letters.p[0]!, 0.03, L.letters.p[1]!], r: [-0.707107, 0, 0, 0.707107], s: [1, 1, 1], parent: null },
-      "label@1": { text: "xenxo", billboard: false, size: L.letters.size, style: "neon", color: L.colors.line },
-    },
-  });
+  /* --- «xenxo» de pie en el círculo central, delante del faro: se lee desde la llegada y sirve de foto --- */
+  // Lo que choca, con las medidas del modelo que forja tools/forge/nexo.py (logo).
+  const lb = SEED_ASSETS.nexo_logo?.lods[0]?.bounds;
+  const lh: V3 = lb
+    ? [r3((lb.max[0]! - lb.min[0]!) / 2), r3(lb.max[1]!), r3((lb.max[2]! - lb.min[2]!) / 2)]
+    : [3, 1.2, 0.5];
+  mesh("nexo_logo", "nexo_logo", [L.logo.p[0]!, 0, L.logo.p[1]!], yaw(0), 1, lh);
 
   /* --- El segundo aro: el paseo de los distritos de la comunidad, sus pasarelas y sus marcos --- */
   // Todo lo que se ve es una pieza de la forja (tools/forge/nexo.py → community_ring); aquí, lo que

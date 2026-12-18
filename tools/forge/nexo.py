@@ -4,14 +4,18 @@ fino, y en el anillo las puertas abiertas de los distritos; detrás de cada una,
 (casco con agujas de neón) con el distrito en pequeño, que se ve a través de la puerta.
 
 La disposición sale de apps/realtime/src/nexo-layout.json (la misma que usa el servidor).
-Las letras «xenxo» del suelo no son geometría: las siembra el servidor como label@1 de neón.
+En el círculo central, delante del faro, el logo «xenxo» de pie (letras de Unbounded Bold
+extruidas): se lee desde la entrada y sirve de foto.
 """
 from __future__ import annotations
 
 import json
 import math
 import os
+import tempfile
 
+import bmesh
+import bpy
 from mathutils import Matrix
 
 from kit import Part, finish, mat
@@ -120,6 +124,77 @@ def beacon(lay: dict, detail: int = 1):
     ob = p.to_object()
     ob.name = "nexo_beacon"
     finish(ob)
+    return ob
+
+
+_BRAND_FONT = os.path.join(ROOT, "node_modules", "@fontsource", "unbounded", "files", "unbounded-latin-700-normal.woff")
+
+
+def _brand_font() -> bpy.types.VectorFont:
+    """Unbounded Bold (SIL OFL), la letra de la marca, de @fontsource. Blender lee TTF: se pasa a TTF."""
+    from fontTools.ttLib import TTFont  # la misma dependencia que tools/fonts/coverage.py
+
+    dst = os.path.join(tempfile.gettempdir(), "xenxo-unbounded-700.ttf")
+    if not os.path.exists(dst):
+        f = TTFont(_BRAND_FONT)
+        f.flavor = None
+        f.save(dst)
+    return bpy.data.fonts.load(dst, check_existing=True)
+
+
+def logo(lay: dict, detail: int = 1):
+    """
+    «xenxo» de pie sobre una peana baja: letras de Unbounded Bold extruidas, con la cara de luz
+    (neón pálido) y el canto y la espalda de metal oscuro. Centrado en el origen, frente hacia −Y.
+    """
+    G = lay["logo"]
+    face = mat("neon", G["face"])
+    side = mat("metal", G["side"])
+    base = mat("panel", "#2a3242")
+    line = mat("neon", lay["colors"]["line"])
+    p = Part("nexo_logo")
+
+    # Las letras: un texto de Blender con la fuente de la marca, pasado a malla. Con tamaño 1 su x
+    # mide 0,39 (lo medido en Unbounded Bold): el tamaño sale de la altura que pide la disposición.
+    cu = bpy.data.curves.new("nexo_logo_text", type="FONT")
+    cu.font = _brand_font()
+    cu.body = "xenxo"
+    cu.size = G["x_height"] / 0.39
+    cu.align_x = "CENTER"
+    cu.extrude = G["depth"] / 2
+    bev = 0.02 if detail else 0.0
+    cu.bevel_depth = bev
+    cu.bevel_resolution = 1 if detail else 0
+    cu.offset = -bev
+    cu.resolution_u = 5 if detail else 2
+    cu.fill_mode = "BOTH"
+    tob = bpy.data.objects.new("nexo_logo_text", cu)
+    bpy.context.scene.collection.objects.link(tob)
+    me = bpy.data.meshes.new_from_object(tob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(tob)
+    bpy.data.curves.remove(cu)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bpy.data.meshes.remove(me)
+    # De pie (el texto de Blender está tumbado en XY, mirando a +Z) y sobre la peana.
+    ph = G["plinth"]
+    bmesh.ops.transform(bm, matrix=Matrix.Translation((0, 0, ph)) @ Matrix.Rotation(math.radians(90), 4, "X"), verts=bm.verts)
+    bm.normal_update()
+    lit, dark = p._mi(face), p._mi(side)
+    for f in bm.faces:
+        f.material_index = lit if f.normal.y < -0.9 else dark
+        f.smooth = False
+    xs = [v.co.x for v in bm.verts]
+    w0, w1 = min(xs), max(xs)
+    p._absorb(bm, None)
+
+    # La peana: un escalón del gris del suelo con un filo de luz en su frente.
+    m, d = 0.35, G["depth"] / 2 + 0.3
+    p.box((w0 - m, -d, 0.0), (w1 + m, d, ph), base)
+    p.box((w0 - m + 0.05, -d - 0.02, ph - 0.07), (w1 + m - 0.05, -d, ph - 0.04), line)
+    ob = p.to_object()
+    ob.name = "nexo_logo"
+    finish(ob, smooth_angle=30)
     return ob
 
 

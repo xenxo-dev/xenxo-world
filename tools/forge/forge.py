@@ -94,6 +94,8 @@ def main() -> None:
     cx, cz = nx["center"]
     add("nexo_floor", "nexo", lambda d: nexo.floor(nx, d), [(cx + far, cz, 0)])
     add("nexo_beacon", "prop", lambda d: nexo.beacon(nx, d), [(cx + far, cz, 0)])
+    lg = nx["logo"]["p"]
+    add("nexo_logo", "prop", lambda d: nexo.logo(nx, d), [(lg[0] + far, lg[1], 0)])
     # El marco de las parcelas (los distritos lo usan; en el nexo ya no hay marcos de proyecto).
     add("nexo_frame", "prop", lambda d: nexo.frame(nx, d), [(cx + far, cz + 300.0, 0)])
     # El segundo aro (distritos de la comunidad): paseo, pasarelas y marcos, de una pieza.

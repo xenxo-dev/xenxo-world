@@ -247,14 +247,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 cpSync(join(here, "docs.css"), join(OUT, "assets", "docs.css"));
 cpSync(join(here, "docs.js"), join(OUT, "assets", "docs.js"));
 const FONTS = [
-  ["space-grotesk", "space-grotesk-latin-500-normal.woff2"],
-  ["space-grotesk", "space-grotesk-latin-700-normal.woff2"],
+  ["unbounded", "unbounded-latin-500-normal.woff2"],
+  ["unbounded", "unbounded-latin-700-normal.woff2"],
   ["inter", "inter-latin-400-normal.woff2"],
   ["inter", "inter-latin-600-normal.woff2"],
   ["inter", "inter-latin-ext-400-normal.woff2"],
   ["inter", "inter-latin-ext-600-normal.woff2"],
-  ["ibm-plex-mono", "ibm-plex-mono-latin-400-normal.woff2"],
-  ["ibm-plex-mono", "ibm-plex-mono-latin-500-normal.woff2"],
+  ["jetbrains-mono", "jetbrains-mono-latin-400-normal.woff2"],
+  ["jetbrains-mono", "jetbrains-mono-latin-500-normal.woff2"],
 ];
 for (const [pkg, file] of FONTS) {
   const from = join(ROOT, "node_modules", "@fontsource", pkg, "files", file);

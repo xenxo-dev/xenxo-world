@@ -6,12 +6,12 @@ import { cardRoute } from "./net/card";
 import { appPath } from "./routes";
 import { Crash } from "./Crash";
 import { watchStaleChunks } from "./stale";
-// Tipografías autoalojadas (sin CDN): Space Grotesk para titulares y carteles, Inter para el texto
-// y IBM Plex Mono para los datos técnicos.
+// Tipografías autoalojadas (sin CDN): Unbounded para la marca, los titulares y los carteles, Inter
+// para el texto y JetBrains Mono para los datos.
 import "@fontsource-variable/inter";
-import "@fontsource/space-grotesk/600.css";
-import "@fontsource/space-grotesk/700.css";
-import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/unbounded/600.css";
+import "@fontsource/unbounded/700.css";
+import "@fontsource/jetbrains-mono/500.css";
 import "./index.css";
 
 // Una pestaña de antes de un despliegue se recarga sola al pedir un trozo que ya no existe (stale.ts).

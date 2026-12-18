@@ -1,16 +1,19 @@
 """
-El logo de xenxo como icono: la x de la marca (la «x» minúscula de Space Grotesk Bold, la letra
-de los títulos) en neón, de casi blanco arriba a la izquierda al cian de la marca abajo a la
+El logo de xenxo como icono: la x de la marca (la «x» minúscula de Unbounded Bold, la letra de
+la marca y de los títulos) en neón, de casi blanco arriba a la izquierda al cian de la marca abajo a la
 derecha, con su resplandor, sobre noche. De aquí salen favicon.svg y los iconos de la app (PWA);
 se generan, no se editan:
 
   python3 tools/icons/make.py
 
-El mismo dibujo, a 1024 px, es el icono del servidor de Discord.
+El mismo dibujo, a 1024 px, es el icono del servidor de Discord y la foto de perfil de las redes:
+
+  python3 tools/icons/make.py --social <carpeta>
 """
 from __future__ import annotations
 
 import os
+import sys
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -19,13 +22,13 @@ PUBLIC = os.path.join(ROOT, "apps", "web", "public")
 OUT = os.path.join(PUBLIC, "icons")
 SS = 4  # supermuestreo para bordes suaves
 
-# La «x» de Space Grotesk Bold (OFL, la que va empaquetada con @fontsource), en unidades de la
-# fuente (1000 por eme, y hacia arriba). Es un polígono: el glifo no tiene curvas.
+# La «x» de Unbounded Bold (OFL, la que va empaquetada con @fontsource), en unidades de la fuente
+# (1000 por eme, y hacia arriba). Es un polígono: el glifo no tiene curvas.
 X = [
-    (26, 0), (206, 250), (28, 496), (174, 496), (287, 331), (305, 331), (418, 496),
-    (564, 496), (386, 250), (566, 0), (418, 0), (305, 167), (287, 167), (174, 0),
+    (-12, 0), (228, 290), (3, 571), (230, 571), (361, 411), (492, 571),
+    (716, 571), (487, 293), (732, 0), (500, 0), (357, 172), (216, 0),
 ]
-X_BOX = (26, 0, 566, 496)  # izquierda, abajo, derecha, arriba
+X_BOX = (-12, 0, 732, 571)  # izquierda, abajo, derecha, arriba
 
 # Colores de la marca (apps/web/src/index.css): neón #36d9ff y neón suave #9beaff; la noche, en
 # degradado desde el centro.
@@ -93,7 +96,7 @@ def draw(size: int, *, rounded: bool, width: float) -> Image.Image:
 
 def favicon() -> str:
     """El mismo dibujo en SVG, a 32 x 32: la x algo más grande, que en una pestaña se ve a 16 px."""
-    path = "M" + " ".join(f"{x:.2f} {y:.2f}" for x, y in x_points(32, 0.64)) + "Z"
+    path = "M" + " ".join(f"{x:.2f} {y:.2f}" for x, y in x_points(32, 0.7)) + "Z"
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
         "<defs>"
@@ -113,15 +116,27 @@ def favicon() -> str:
     )
 
 
+def social(folder: str) -> None:
+    """Foto de perfil para Discord y las redes (1024 px, a sangre: cada red recorta su forma)."""
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "xenxo-perfil-1024.png")
+    draw(1024, rounded=False, width=0.5).convert("RGB").save(path, optimize=True)
+    print(path)
+
+
 def main() -> None:
+    if "--social" in sys.argv:
+        social(sys.argv[sys.argv.index("--social") + 1])
+        return
     os.makedirs(OUT, exist_ok=True)
     out = {
-        "icon-192.png": draw(192, rounded=True, width=0.56),
-        "icon-512.png": draw(512, rounded=True, width=0.56),
+        # La x de Unbounded es ancha y baja: algo más ancha que la de antes para que pese lo mismo.
+        "icon-192.png": draw(192, rounded=True, width=0.62),
+        "icon-512.png": draw(512, rounded=True, width=0.62),
         # Maskable: a sangre, con la x dentro de la zona segura (el sistema recorta la forma).
-        "icon-maskable-512.png": draw(512, rounded=False, width=0.44),
+        "icon-maskable-512.png": draw(512, rounded=False, width=0.48),
         # iOS redondea solo y no admite transparencia.
-        "apple-touch-icon.png": draw(180, rounded=False, width=0.52).convert("RGB"),
+        "apple-touch-icon.png": draw(180, rounded=False, width=0.58).convert("RGB"),
     }
     for name, im in out.items():
         path = os.path.join(OUT, name)

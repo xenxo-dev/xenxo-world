@@ -8,9 +8,9 @@
 import { PRINT_MAX, type PrintFont } from "./recipe";
 
 const FONTS: Record<PrintFont, string> = {
-  display: '700 160px "Space Grotesk"',
+  display: '700 140px "Unbounded"',
   body: '700 160px "Inter Variable"',
-  mono: '500 160px "IBM Plex Mono"',
+  mono: '500 160px "JetBrains Mono"',
 };
 
 async function bitmapOf(file: Blob): Promise<ImageBitmap> {

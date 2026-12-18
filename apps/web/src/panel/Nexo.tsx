@@ -14,6 +14,16 @@ import { MeetupBlock } from "./Meetup";
 import { useRoles } from "./Moderation";
 import { ScoresBlock } from "./Scores";
 import { Block, card } from "./ui";
+import { CarIcon, FlagIcon, JumpIcon, PersonIcon, PlayIcon } from "../hud/icons";
+
+/** Lo que se puede hacer, en la portada (iconos de línea del HUD, sin emojis). */
+const HERO_CHIPS: [Key, () => React.JSX.Element][] = [
+  ["hero.chip.race", FlagIcon],
+  ["hero.chip.cars", CarIcon],
+  ["hero.chip.parkour", JumpIcon],
+  ["hero.chip.sleeves", PersonIcon],
+  ["hero.chip.games", PlayIcon],
+];
 
 /** Viaja al distrito de un proyecto y aparece delante de su portal, mirándolo. */
 function goToParcel(districtId: string | null, parcelId: string | null): boolean {
@@ -60,17 +70,35 @@ export function NexoSection({ onEnter, onCreate }: { onEnter: () => void; onCrea
 
   return (
     <>
-      {/* Lo primero: qué es esto y los dos caminos (jugar o crear). */}
-      <section className="mb-8">
-        <h1 className="display text-[26px] font-bold leading-tight text-cal sm:text-[30px]">{t("hero.title")}</h1>
-        <p className="mt-2 max-w-prose text-[15px] leading-relaxed text-soft">{t("hero.text")}</p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button onClick={onEnter} className="neon-tube display rounded-full px-5 py-2.5 text-[15px] font-semibold">
-            {t("hero.play")}
-          </button>
-          <button onClick={onCreate} className="btn-ghost rounded-full px-5 py-2.5 text-[15px] font-medium">
-            {t("hero.create")} →
-          </button>
+      {/*
+        Lo primero: qué es esto y los dos caminos (jugar o crear), bajo una foto de verdad del nexo
+        (la de la vista previa de los enlaces, public/og/xenxo.jpg: una captura, no un montaje).
+      */}
+      <section className="hero mb-8">
+        <div className="hero-shot" aria-hidden>
+          <img src="/og/xenxo.jpg" alt="" decoding="async" />
+        </div>
+        <div className="relative -mt-8 px-5 pb-6 sm:-mt-10 sm:px-7 sm:pb-7">
+          <p className="meta mb-2.5 text-[11px] uppercase tracking-[0.18em] text-neon-suave">{t("hero.kicker")}</p>
+          <h1 className="display text-[27px] leading-[1.1] text-white sm:text-[34px]">{t("hero.title")}</h1>
+          <p className="mt-3 max-w-prose text-[15px] leading-relaxed text-soft">{t("hero.text")}</p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button onClick={onEnter} className="neon-tube display rounded-full px-5 py-2.5 text-[15px] font-semibold">
+              {t("hero.play")}
+            </button>
+            <button onClick={onCreate} className="btn-ghost rounded-full px-5 py-2.5 text-[15px] font-medium">
+              {t("hero.create")} →
+            </button>
+          </div>
+          {/* Qué hay dentro, de un vistazo. */}
+          <ul className="mt-5 flex flex-wrap gap-2" aria-label={t("hero.what")}>
+            {HERO_CHIPS.map(([key, Icon]) => (
+              <li key={key} className="hero-chip">
+                <Icon />
+                {t(key)}
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
       <MeetupBlock onEnter={onEnter} />

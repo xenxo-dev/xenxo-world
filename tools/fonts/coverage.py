@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILES = ROOT / "node_modules/@fontsource"
 FONTS = {
     "interLatin": "inter/files/inter-latin-600-normal.woff",
-    "spaceGrotesk": "space-grotesk/files/space-grotesk-latin-700-normal.woff",
+    "unbounded": "unbounded/files/unbounded-latin-700-normal.woff",
     "tiltNeon": "tilt-neon/files/tilt-neon-latin-400-normal.woff",
     "interLatinExt": "inter/files/inter-latin-ext-600-normal.woff",
     "interCyrillic": "inter/files/inter-cyrillic-600-normal.woff",
