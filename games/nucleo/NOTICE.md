@@ -5,7 +5,7 @@
 
 Letras empaquetadas en `fonts/` (nada se pide a terceros), con licencia SIL Open Font License 1.1:
 
-- **Space Grotesk** (The Space Grotesk Project Authors): `fonts/OFL-SpaceGrotesk.txt`.
-- **IBM Plex Mono** (IBM Corp.): `fonts/OFL-IBMPlexMono.txt`.
+- **Unbounded** (The Unbounded Project Authors), la letra de la marca xenxo: `fonts/OFL-Unbounded.txt`.
+- **JetBrains Mono** (The JetBrains Mono Project Authors): `fonts/OFL-JetBrainsMono.txt`.
 
 `xenxo/xenxo-sdk.mjs` es `@xenxo/sdk` (MIT), copiado por el despliegue.

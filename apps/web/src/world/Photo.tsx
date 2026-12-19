@@ -8,7 +8,10 @@ import { useEffect } from "react";
 import { addAfterEffect, useThree } from "@react-three/fiber";
 import { placeName } from "../i18n";
 import { world } from "../net/world-store";
+import { MARK_FONT, MARK_SCALE, loadMarkFont } from "./brand-mark";
 import { emitPhoto, input } from "./input";
+
+loadMarkFont();
 
 function stamp(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -28,10 +31,9 @@ function capture(src: HTMLCanvasElement) {
 
   const size = Math.max(14, Math.round(h * 0.022));
   const pad = Math.round(size * 0.9);
-  const font = getComputedStyle(document.body).fontFamily || "sans-serif";
   const place = placeName(world.chunkId);
   const text = `xenxo.io · ${place.charAt(0).toUpperCase()}${place.slice(1)}`;
-  g.font = `600 ${size}px ${font}`;
+  g.font = `600 ${Math.round(size * MARK_SCALE)}px ${MARK_FONT}`;
   g.textAlign = "right";
   g.textBaseline = "bottom";
   g.shadowColor = "rgba(0,0,0,0.65)";

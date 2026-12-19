@@ -1,5 +1,5 @@
 import { isNear, placeOwned, useNearby } from "./nearby";
-import { Component, memo, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Component, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Billboard, Text, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { ColliderV1, HologramV1, LabelV1, labelText, LightV1, MeshV1, PLACES, PrimitiveV1, TransformV1, type Entity } from "@xenxo/protocol";
@@ -8,7 +8,7 @@ import { assetUrl } from "../config";
 import { labelLang, useLang } from "../i18n";
 import { useWorldVersion, world } from "../net/world-store";
 import { useCollected } from "../net/activity-store";
-import { FONT_URL, NEON_FONT_URL, SIGN_FONT_URL, SIGN_SCALE } from "./font";
+import { FONT_URL, NEON_FONT_URL, NEON_SCALE, SIGN_FONT_URL, SIGN_SCALE } from "./font";
 import type { Ambience, Features } from "./graphics";
 import { useFrame } from "@react-three/fiber";
 import { failedUrl, RETRY_MS, retryIn } from "./retry";
@@ -330,7 +330,7 @@ const EntityView = memo(function EntityView({
             </Billboard>
           ) : label.data.style === "neon" ? (
             <Suspense fallback={null}>
-              <NeonLabel text={labelText(label.data, labelLang(label.data.i18n, lang))} size={label.data.size} color={label.data.color ?? "#4fa3ff"} ambience={ambience} bloom={features.bloom} dim={dim} />
+              <NeonLabel text={labelText(label.data, labelLang(label.data.i18n, lang))} size={label.data.size} color={label.data.color ?? "#4fa3ff"} ambience={ambience} bloom={features.bloom} dim={dim} width={label.data.width} />
             </Suspense>
           ) : label.data.style === "sign" ? (
             <Suspense fallback={null}>
@@ -437,12 +437,13 @@ function LabelText({ text, size, glow, width }: { text: string; size: number; gl
 const WHITE = new THREE.Color("#ffffff");
 
 /**
- * Rótulo de neón: letras de tubo (Tilt Neon) del color del barrio.
- *  - De día, tubo de cristal apagado: color pálido con un filo oscuro para leerse sobre la fachada.
+ * Rótulo de neón: la letra de la marca con trazo de tubo (Unbounded Light) del color del barrio.
+ *  - De día, tubo de cristal apagado: color pálido con un filo fino y difuminado de su mismo tono,
+ *    muy oscuro, como los carteles (un filo casi negro se comía las letras de lejos).
  *  - De noche con bloom (PC): núcleo casi blanco por encima de 1 y el bloom pone el resplandor.
  *  - De noche sin bloom (VR, móvil): el resplandor lo hace un contorno difuminado del mismo color.
  */
-function NeonLabel({ text, size, color, ambience, bloom, dim }: { text: string; size: number; color: string; ambience: Ambience; bloom: boolean; dim: number }) {
+function NeonLabel({ text, size, color, ambience, bloom, dim, width }: { text: string; size: number; color: string; ambience: Ambience; bloom: boolean; dim: number; width?: number }) {
   const night = ambience === "night";
   const base = useMemo(() => new THREE.Color(color), [color]);
   const fill = useMemo(() => {
@@ -450,20 +451,36 @@ function NeonLabel({ text, size, color, ambience, bloom, dim }: { text: string; 
     const c = base.clone().lerp(WHITE, bloom ? 0.5 : 0.35);
     return bloom ? c.multiplyScalar(Math.max(1.2, 3.2 * dim)) : c;
   }, [base, night, bloom, dim]);
+  const rim = useMemo(() => base.clone().multiplyScalar(0.22), [base]);
+  // Un rótulo de tubo es de una línea: con `width` (lo que mide su chapa) no se parte, se encoge
+  // hasta caber, y vuelve a medirse si cambia el texto (otro idioma).
+  const [fit, setFit] = useState(1);
+  useEffect(() => setFit(1), [text, size, width]);
+  const onSync = useCallback(
+    (t: { textRenderInfo?: { blockBounds?: number[] } | null }) => {
+      const b = t.textRenderInfo?.blockBounds;
+      if (!width || !b) return;
+      const w = b[2]! - b[0]!;
+      if (w > width * 1.01) setFit((f) => Math.max(0.5, (f * width) / w));
+    },
+    [width],
+  );
+  const s = size * NEON_SCALE * fit;
   const glowOutline = night && !bloom;
   return (
     <Text
       font={NEON_FONT_URL}
-      fontSize={size}
+      fontSize={s}
+      onSync={onSync}
       color={fill}
       material-toneMapped={!(night && bloom)}
       anchorX="center"
       anchorY="middle"
       letterSpacing={0.02}
-      outlineWidth={glowOutline ? size * 0.09 : size * 0.025}
-      outlineBlur={glowOutline ? size * 0.32 : night ? 0 : size * 0.04}
-      outlineColor={glowOutline ? base : night ? base : "#151830"}
-      outlineOpacity={glowOutline ? 0.9 : night ? 0.6 : 0.85}
+      outlineWidth={glowOutline ? s * 0.1 : night ? s * 0.03 : s * 0.02}
+      outlineBlur={glowOutline ? s * 0.36 : night ? 0 : s * 0.1}
+      outlineColor={glowOutline || night ? base : rim}
+      outlineOpacity={glowOutline ? 0.9 : night ? 0.6 : 0.75}
     >
       {text}
     </Text>

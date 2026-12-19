@@ -17,7 +17,7 @@ import { plazaGatePortal } from "./nexo";
  * Sube SEED_VERSION cuando cambies algo aquí o en plaza-layout.json: el servidor
  * sustituye las entidades del sistema y conserva las de personas y agentes.
  */
-export const SEED_VERSION = 5;
+export const SEED_VERSION = 6;
 
 type P2 = [number, number];
 interface Layout {
@@ -87,13 +87,16 @@ export function plazaSeed(): { id: string; components: Components }[] {
     });
   };
 
-  /** Rótulo de neón fijo en una fachada (el texto viaja traducido; el color es el del barrio). */
-  const label = (id: string, p: V3, deg: number, text: string, i18n: Record<string, string>, size: number, color: string) => {
+  /**
+   * Rótulo de neón fijo en una fachada (el texto viaja traducido; el color es el del barrio). Con
+   * `width`, lo que mide su chapa: un nombre largo se encoge hasta caber en ella.
+   */
+  const label = (id: string, p: V3, deg: number, text: string, i18n: Record<string, string>, size: number, color: string, width?: number) => {
     out.push({
       id,
       components: {
         "transform@1": { p: r3(p), r: yaw(deg), s: [1, 1, 1], parent: null },
-        "label@1": { text, i18n, billboard: false, size, style: "neon", color },
+        "label@1": { text, i18n, billboard: false, size, style: "neon", color, ...(width ? { width: round(width) } : {}) },
       },
     });
   };
@@ -114,17 +117,19 @@ export function plazaSeed(): { id: string; components: Components }[] {
     const A = b.arcade ? 3.2 : 0;
     const back = (D - A) / 2;
     solid(`${b.id}_solid`, at(px, pz, f, 0, 5, -D / 2 + back), f, [W / 2, 5, back]);
+    // Los vanos de la fachada, como los forja tools/forge/townhouse.py.
+    let n = Math.max(3, Math.round(W / 3));
+    if (n % 2 === 0) n -= 1;
+    const bay = W / n;
     if (b.arcade) {
       for (const sx of [-1, 1]) solid(`${b.id}_end_${sx < 0 ? "l" : "r"}`, at(px, pz, f, sx * (W / 2 - 0.3), 2, D / 2 - A / 2), f, [0.33, 2, A / 2]);
-      let n = Math.max(3, Math.round(W / 3));
-      if (n % 2 === 0) n -= 1;
-      const bay = W / n;
       for (let k = 1; k < n; k++) solid(`${b.id}_col_${k}`, at(px, pz, f, -W / 2 + bay * k, 1.5, D / 2 - 0.3), f, [0.3, 1.5, 0.3]);
     }
-    // Cartel del barrio sobre el panel de azulejo, y su luz de neón para la noche.
+    // Cartel del barrio sobre el panel de azulejo, y su luz de neón para la noche. Su chapa ocupa
+    // el vano del centro menos 30 cm (townhouse.py): el nombre cabe en ella con 10 cm a cada lado.
     if (b.name) {
       const signY = STREET + H0 + 1.775;
-      label(`${b.id}_label`, at(px, pz, f, 0, signY, D / 2 + 0.16), f, b.name.en, { es: b.name.es, en: b.name.en }, 0.62, b.neon);
+      label(`${b.id}_label`, at(px, pz, f, 0, signY, D / 2 + 0.16), f, b.name.en, { es: b.name.es, en: b.name.en }, 0.62, b.neon, bay - 0.5);
       light(`${b.id}_glow`, at(px, pz, f, 0, signY - 0.6, D / 2 + 1.6), b.neon, 2.2, 9);
     }
   }

@@ -6,7 +6,10 @@ import { useEffect } from "react";
 import { addAfterEffect, useThree } from "@react-three/fiber";
 import { placeName } from "../../i18n";
 import { world } from "../../net/world-store";
+import { MARK_FONT, MARK_SCALE, loadMarkFont } from "../brand-mark";
 import { bumpRec, canShareFile, CLIP_MAX_SIDE, downloadFile, finishRec, offerClip, pickMime, rec, REC_MAX_MS, REC_START_MS, type RecKind } from "./recorder";
+
+loadMarkFont();
 
 function stamp(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -39,7 +42,7 @@ function start(src: HTMLCanvasElement, kind: RecKind, fps: number): Take | null 
     const g = out.getContext("2d");
     if (!g) return null;
     const place = placeName(world.chunkId);
-    mark = { out, g, text: `xenxo.io · ${place.charAt(0).toUpperCase()}${place.slice(1)}`, font: getComputedStyle(document.body).fontFamily || "sans-serif" };
+    mark = { out, g, text: `xenxo.io · ${place.charAt(0).toUpperCase()}${place.slice(1)}`, font: MARK_FONT };
     stream = out.captureStream(fps);
   } else stream = src.captureStream(fps);
 
@@ -92,7 +95,7 @@ function drawMark(src: HTMLCanvasElement, m: NonNullable<Take["mark"]>) {
   g.drawImage(src, 0, 0, out.width, out.height);
   const size = Math.max(14, Math.round(out.height * 0.022));
   const pad = Math.round(size * 0.9);
-  g.font = `600 ${size}px ${m.font}`;
+  g.font = `600 ${Math.round(size * MARK_SCALE)}px ${m.font}`;
   g.textAlign = "right";
   g.textBaseline = "bottom";
   g.shadowColor = "rgba(0,0,0,0.65)";

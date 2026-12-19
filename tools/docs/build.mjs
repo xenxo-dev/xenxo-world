@@ -246,6 +246,7 @@ for (const lang of LANGS) {
 const here = dirname(fileURLToPath(import.meta.url));
 cpSync(join(here, "docs.css"), join(OUT, "assets", "docs.css"));
 cpSync(join(here, "docs.js"), join(OUT, "assets", "docs.js"));
+// También las usan las páginas legales (apps/web/public/legal/legal.css): si quitas una, mira allí.
 const FONTS = [
   ["unbounded", "unbounded-latin-500-normal.woff2"],
   ["unbounded", "unbounded-latin-700-normal.woff2"],

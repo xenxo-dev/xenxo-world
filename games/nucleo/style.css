@@ -1,7 +1,7 @@
 /* Núcleo · xenxo (MIT). Letras empaquetadas: nada de terceros. */
-@font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url("fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "IBM Plex Mono"; src: url("fonts/ibm-plex-mono-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Unbounded"; src: url("fonts/unbounded-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
 
 :root {
   --bg: #05070f;
@@ -13,8 +13,8 @@
   --mag: #ff4fd8;
   --ok: #6dff8a;
   --bad: #ff4f6d;
-  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --display: "Space Grotesk", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display: "Unbounded", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -34,7 +34,7 @@ a { color: var(--cyan); }
 
 .app { max-width: 1040px; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 16px 18px; display: flex; flex-direction: column; gap: 14px; min-height: 100%; }
 .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.title { font: 700 34px/1 var(--display); letter-spacing: 0.18em; margin: 0; color: var(--cyan); text-shadow: 0 0 18px rgba(54, 217, 255, 0.55); }
+.title { font: 700 34px/1 var(--display); font-size-adjust: 0.5; letter-spacing: 0.1em; margin: 0; color: var(--cyan); text-shadow: 0 0 18px rgba(54, 217, 255, 0.55); }
 .sub { margin: 4px 0 0; color: var(--dim); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
 
 .xbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -110,7 +110,7 @@ a { color: var(--cyan); }
 .overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(3, 5, 12, 0.78); backdrop-filter: blur(3px); z-index: 10; }
 .overlay[hidden] { display: none; }
 .card { max-width: 520px; width: 100%; border: 1px solid var(--line); border-radius: 16px; background: linear-gradient(180deg, #0d1428, #080c18); padding: 22px; box-shadow: 0 0 40px rgba(54, 217, 255, 0.12); }
-.ov-title { margin: 0 0 10px; font: 700 26px/1.1 var(--display); letter-spacing: 0.12em; color: var(--cyan); }
+.ov-title { margin: 0 0 10px; font: 700 26px/1.1 var(--display); font-size-adjust: 0.5; letter-spacing: 0.06em; color: var(--cyan); }
 .ov-title.bad { color: var(--bad); }
 .ov-title.good { color: var(--ok); }
 .ov-body { color: #c7d5ef; }

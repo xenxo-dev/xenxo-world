@@ -11,10 +11,17 @@ import { COVERAGE } from "./font-coverage";
 
 export const FONT_URL: string = inter;
 
-// Rótulos de neón: Tilt Neon (Andy Clymer, SIL Open Font License), dibujada para imitar tubos de neón.
-import tiltNeon from "@fontsource/tilt-neon/files/tilt-neon-latin-400-normal.woff?url";
+// Rótulos de neón: Unbounded Light (300), la letra de la marca con trazo de tubo: su grosor frente a
+// la altura de la mayúscula (0,125) es el de un tubo de neón, el mismo que tenía la Tilt Neon de antes.
+import unboundedLight from "@fontsource/unbounded/files/unbounded-latin-300-normal.woff?url";
 
-export const NEON_FONT_URL: string = tiltNeon;
+export const NEON_FONT_URL: string = unboundedLight;
+
+/**
+ * Unbounded es más ancha que la letra de tubo de antes: a 0,8 del tamaño pedido un rótulo de neón
+ * ocupa de ancho casi lo mismo (un 6 % más, de media) y sigue cabiendo en su puerta o su fachada.
+ */
+export const NEON_SCALE = 0.8;
 
 // Carteles (estilo "sign"), nombres de distritos y marcadores: Unbounded, la letra de la marca (SIL
 // Open Font License).
@@ -53,7 +60,7 @@ const has = (r: Ranges, c: number) => {
 const BASE: Record<string, Ranges> = {
   [inter]: COVERAGE.interLatin,
   [unbounded]: COVERAGE.unbounded,
-  [tiltNeon]: COVERAGE.tiltNeon,
+  [unboundedLight]: COVERAGE.unboundedLight,
 };
 const EXTRA: [string, Ranges][] = [
   [interLatinExt, COVERAGE.interLatinExt],
