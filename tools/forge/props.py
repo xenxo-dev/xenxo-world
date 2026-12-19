@@ -16,6 +16,63 @@ STONE_LIGHT = "#e6d9bf"
 IRON = "#26231f"
 
 
+# La «x» minúscula de Unbounded Bold (OFL), la de la marca, en unidades de la fuente (1000 por eme,
+# y hacia arriba): la misma que dibuja tools/icons/make.py. Es un polígono: el glifo no tiene curvas.
+BRAND_X = [
+    (-12, 0), (228, 290), (3, 571), (230, 571), (361, 411), (492, 571),
+    (716, 571), (487, 293), (732, 0), (500, 0), (357, 172), (216, 0),
+]
+BRAND_X_BOX = (-12, 0, 732, 571)  # izquierda, abajo, derecha, arriba
+
+
+def brand_x(width: float) -> list[tuple[float, float]]:
+    """La x de la marca, centrada en el origen y de `width` metros de ancho (x al este, y al norte)."""
+    x0, y0, x1, y1 = BRAND_X_BOX
+    k = width / (x1 - x0)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return [((x - cx) * k, (y - cy) * k) for x, y in BRAND_X]
+
+
+def _ccw(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    n = len(pts)
+    area = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n))
+    return pts if area > 0 else pts[::-1]
+
+
+def offset_poly(pts: list[tuple[float, float]], d: float, limit: float = 2.5) -> list[tuple[float, float]]:
+    """El contorno movido `d` metros hacia fuera (en inglete, con las puntas recortadas a `limit`·d)."""
+    pts = _ccw(list(pts))
+    n = len(pts)
+    out = []
+    for i in range(n):
+        (ax, ay), (bx, by), (cx, cy) = pts[i - 1], pts[i], pts[(i + 1) % n]
+        n1 = (by - ay, -(bx - ax))
+        n2 = (cy - by, -(cx - bx))
+        l1, l2 = math.hypot(*n1), math.hypot(*n2)
+        n1, n2 = (n1[0] / l1, n1[1] / l1), (n2[0] / l2, n2[1] / l2)
+        dot = n1[0] * n2[0] + n1[1] * n2[1]
+        mx, my = n1[0] + n2[0], n1[1] + n2[1]
+        f = d / max(1e-6, 1 + dot)
+        m = math.hypot(mx * f, my * f)
+        if m > limit * d:
+            f *= limit * d / m
+        out.append((bx + mx * f, by + my * f))
+    return out
+
+
+def floor_prism(p: Part, pts: list[tuple[float, float]], z0: float, z1: float, m) -> None:
+    """Un polígono del suelo (x, y) de z0 a z1: sus lados y su tapa (la de abajo no se ve)."""
+    pts = _ccw(list(pts))
+    n = len(pts)
+    bm, mi = p.bm, p._mi(m)
+    lo = [bm.verts.new((x, y, z0)) for x, y in pts]
+    hi = [bm.verts.new((x, y, z1)) for x, y in pts]
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((lo[i], lo[j], hi[j], hi[i])).material_index = mi
+    bm.faces.new(hi).material_index = mi
+
+
 def _done(p: Part, name: str):
     ob = p.to_object()
     ob.name = name
@@ -271,16 +328,16 @@ def ground(lay: dict, detail: int = 1):
         lo = (min(a[0], b[0]) - 0.07, min(a[1], b[1]) - 0.07, 0.12)
         hi = (max(a[0], b[0]) + 0.07, max(a[1], b[1]) + 0.07, 0.135)
         p.box(lo, hi, neon)
-    # Emblema del punto de aparición: la X de xenxo en azulejo con neón
+    # Emblema del punto de aparición: la x de la marca (la «x» de Unbounded Bold, la del logo) en
+    # neón, sobre su azulejo, dentro de su anillo y de pie para quien llega (mirando al norte).
     sx, sz = lay["spawn"]
     ox, oy = W(sx, sz)
     p.lathe((ox, oy, 0.0), [(1.9, 0.128), (1.75, 0.128)], azul, segments=s, smooth=False)
-    for ang in (45, -45):
-        bar = Part("x")
-        bar.box((-1.35, -0.16, 0.12), (1.35, 0.16, 0.131), azul)
-        bar.box((-1.3, -0.04, 0.131), (1.3, 0.04, 0.136), neon)
-        p.merge(bar, Matrix.Translation((ox, oy, 0)) @ Matrix.Rotation(math.radians(ang), 4, "Z"))
-        bar.bm.free()
+    glyph = brand_x(2.3)
+    tile = offset_poly(glyph, 0.1)  # el azulejo asoma 10 cm alrededor de la x
+    assert max(math.hypot(x, y) for x, y in tile) < 1.72, "la x no cabe en su anillo"
+    floor_prism(p, [(ox + x, oy + y) for x, y in tile], 0.12, 0.131, azul)
+    floor_prism(p, [(ox + x, oy + y) for x, y in glyph], 0.131, 0.136, neon)
     ob = p.to_object()
     ob.name = "ground"
     finish(ob)

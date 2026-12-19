@@ -23,7 +23,8 @@ OUT = os.path.join(PUBLIC, "icons")
 SS = 4  # supermuestreo para bordes suaves
 
 # La «x» de Unbounded Bold (OFL, la que va empaquetada con @fontsource), en unidades de la fuente
-# (1000 por eme, y hacia arriba). Es un polígono: el glifo no tiene curvas.
+# (1000 por eme, y hacia arriba). Es un polígono: el glifo no tiene curvas. La misma x es el emblema
+# del suelo de la plaza, donde se aparece (BRAND_X en tools/forge/props.py).
 X = [
     (-12, 0), (228, 290), (3, 571), (230, 571), (361, 411), (492, 571),
     (716, 571), (487, 293), (732, 0), (500, 0), (357, 172), (216, 0),
