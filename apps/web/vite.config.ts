@@ -62,5 +62,11 @@ function mcpFile(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), mediapipeWasm(), mcpFile()],
   server: { host: true, port: 5173 },
-  build: { target: "es2022", chunkSizeWarningLimit: 1500 },
+  build: {
+    target: "es2022",
+    chunkSizeWarningLimit: 1500,
+    // Las letras, siempre como archivo: Vite mete en el CSS lo de menos de 4 KB como `data:` y la CSP
+    // (font-src 'self') no lo deja cargar (los trozos pequeños de Unbounded y JetBrains Mono).
+    assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+  },
 });
