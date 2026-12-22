@@ -231,7 +231,7 @@ const clamp = (x: number) => Math.max(-1, Math.min(1, Number.isFinite(x) ? x : 0
 const hex = (s: unknown) => (typeof s === "string" && /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : null);
 
 /**
- * La receta de una funda (si la tiene), leída del JSON del GLB: la de MakeHuman o la low-poly
+ * La receta de una funda (si la tiene), leída del JSON del GLB: la de MakeHuman o la de «El Bloque»
  * (`style: "lp"`, fundas/lowpoly/recipe.ts).
  */
 export function recipeInGlb(bytes: Uint8Array): Recipe | LpRecipe | null {

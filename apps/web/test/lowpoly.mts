@@ -1,17 +1,19 @@
 /**
- * Prueba de las fundas low-poly sin navegador (fundas/lowpoly/): las formas cerradas y hacia fuera,
- * cada personaje de la serie y muchos al azar (sin NaN, dentro del presupuesto de avatar, con todos los
- * huesos de VRM en pose T y cada vértice con un hueso que existe), que los personajes sean los del
- * pipeline (reparto.json), que las caras sean las del vídeo (sus tablas, en reparto.json: las que no se
- * traen, en LEFT_FACES con su porqué), que la receta se limpie de cualquier cosa, que el pelo con física
- * del mundo no les ponga cadenas (sus piezas son rígidas) y la boca al hablar en el chat (people/mouth.ts).
+ * Prueba de las fundas de «El Bloque» sin navegador (fundas/lowpoly/): las formas cerradas y hacia fuera,
+ * cada personaje de la serie y muchos al azar (sin NaN, dentro del presupuesto de avatar, lisos, con todos
+ * los huesos de VRM en pose T y cada vértice con un hueso que existe), que los personajes sean los del
+ * pipeline (reparto.json), que el redondeo sea el del vídeo (sus números, en reparto.json: la cabeza más
+ * grande y la cara pegada a ella), que las caras sean las del vídeo (sus tablas, en reparto.json: las
+ * que no se traen, en LEFT_FACES con su porqué), que la receta se limpie de cualquier cosa, que el pelo
+ * con física del mundo no les ponga cadenas (sus piezas son rígidas) y la boca al hablar en el chat
+ * (people/mouth.ts).
  *
  *   npm run test:lowpoly -w @xenxo/web
  */
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { ASSET_BUDGETS } from "@xenxo/assets";
-import { buildLp, LP_BONES, _shapes, type V3 } from "../src/fundas/lowpoly/build.ts";
+import { buildLp, LP_BONES, LP_ROUND, _shapes, type V3 } from "../src/fundas/lowpoly/build.ts";
 import { cleanLp, LP_BODY, LP_BOTTOMS, LP_EARRINGS, LP_FACES, LP_GLASSES, LP_HAIRS, LP_PRESETS, LP_TOPS, lpCode, lpFromCode, randomLp, type LpRecipe } from "../src/fundas/lowpoly/recipe.ts";
 import { decodeLp, LP_BOTTOM_CODES, LP_CODE_RE, LP_EARRING_CODES, LP_FACE_CODES, LP_GLASSES_CODES, LP_HAIR_CODES, LP_TOP_CODES } from "@xenxo/protocol";
 import { lpObjects } from "../src/fundas/lowpoly/three.ts";
@@ -44,9 +46,18 @@ console.log("Las formas (cerradas y hacia fuera)");
   check(vol(_shapes.tube([0, 0, 0], [0.3, 0.1, 0.5], 0.05, 0.03, 8)) > 0, "tubo inclinado");
   check(vol(_shapes.tube([0, 0, 0], [0, 0, 0.5], 0.05, 0.05, 10, [0.3, 0.6])) > 0, "tubo vertical con anillos");
   check(vol(_shapes.tube([0.2, 0, 1.4], [-0.2, 0, 1.4], 0.04, 0.04, 9)) > 0, "tubo horizontal (los brazos)");
-  check(Math.abs(vol(_shapes.box([1, 2, 3], [0.1, 0.2, 0.3])) - 0.006) < 1e-9, "caja");
+  // Redondeada (la caja de dentro más una esfera): algo menos que la caja entera y dentro de sus medidas.
+  const plain = _shapes.box([1, 2, 3], [0.1, 0.2, 0.3]);
+  const inside = plain.every((p) => p.every((v) => Math.abs(v[0] - 1) <= 0.05 + 1e-9 && Math.abs(v[1] - 2) <= 0.1 + 1e-9 && Math.abs(v[2] - 3) <= 0.15 + 1e-9));
+  // Con el radio del bisel (aquí, media caja de grosor: 5 cm), lo que da una caja de dentro más una esfera.
+  const R = Math.min(_shapes.bevelOf([0.1, 0.2, 0.3]).w, 0.0499), [a, bb, c] = [0.1 - 2 * R, 0.2 - 2 * R, 0.3 - 2 * R];
+  const smooth = a * bb * c + 2 * R * (a * bb + bb * c + c * a) + Math.PI * R * R * (a + bb + c) + (4 / 3) * Math.PI * R ** 3;
+  check(Math.abs(vol(plain) / smooth - 1) < 0.04 && inside, `caja redondeada: ${vol(plain).toFixed(5)} (la lisa, ${smooth.toFixed(5)}; y dentro de sus medidas)`);
   const bev = vol(_shapes.box([1, 2, 3], [0.1, 0.2, 0.3], 0.02));
-  check(bev > 0.005 && bev < 0.006, `caja biselada: ${bev.toFixed(5)}`);
+  check(bev > 0.005 && bev < 0.006, `caja con los cantos cortados y redondeada: ${bev.toFixed(5)}`);
+  // El bisel del vídeo: el 45 % de la medida mediana (con su mínimo) y los tramos según ella.
+  const b1 = _shapes.bevelOf([0.01, 0.02, 0.5]), b4 = _shapes.bevelOf([0.3, 0.37, 0.6]);
+  check(b1.segs === 1 && Math.abs(b1.w - 0.009) < 1e-12 && b4.segs === 4 && _shapes.bevelOf([0, 0.001, 0]).w === LP_ROUND.minWidth, "el bisel: ancho y tramos como en lp2_redondear.py");
   check(vol(_shapes.torus([0, 0, 0], "y", 0.05, 0.006, 16, 5)) > 0 && vol(_shapes.torus([0, 0, 0], "x", 0.03, 0.005, 10, 4)) > 0, "aros (gafas y pendientes)");
   const half = _shapes.clip(_shapes.tube([0, 0, 0], [0, 0, 1], 0.2, 0.2, 12), [0.045, 0, 0], [-1, 0, 0]);
   check(half.length > 0 && half.every((p) => p.every((v) => v[0] >= 0.045 - 1e-9)), "recortar por un plano (la americana abierta)");
@@ -74,6 +85,11 @@ for (const { id, r } of recipes) {
   if (nums.some((x) => !Number.isFinite(x))) bad.push(`${id}: NaN`);
   if ([...b.matte.bone, ...b.gloss.bone].some((i) => !Number.isInteger(i) || i < 0 || i >= LP_BONES.length)) bad.push(`${id}: hueso que no existe`);
   if ([...b.eyes.uv, ...b.mouth.uv].some((u) => u < -1e-6 || u > 1 + 1e-6)) bad.push(`${id}: la cara se sale de su casilla`);
+  // Lisas: una normal por vértice, de largo 1.
+  for (const [n, m] of [["matte", b.matte], ["gloss", b.gloss], ["eyes", b.eyes], ["mouth", b.mouth]] as const) {
+    if (m.nrm.length !== m.pos.length) bad.push(`${id}: ${n} sin una normal por vértice`);
+    for (let i = 0; i < m.nrm.length; i += 3) if (Math.abs(Math.hypot(m.nrm[i]!, m.nrm[i + 1]!, m.nrm[i + 2]!) - 1) > 1e-3) bad.push(`${id}: normal de ${n} que no mide 1`);
+  }
   if (b.matte.pos.length / 3 + b.gloss.pos.length / 3 > budget.maxVertices) bad.push(`${id}: demasiados vértices`);
   for (const [n, m] of [["matte", b.matte], ["gloss", b.gloss], ["eyes", b.eyes], ["mouth", b.mouth]] as const)
     if (m.index.length % 3 || m.index.some((i) => !Number.isInteger(i) || i < 0 || i >= m.pos.length / 3)) bad.push(`${id}: índices de ${n} fuera de la malla`);
@@ -88,8 +104,9 @@ for (const { id, r } of recipes) {
     bad.push(`${id}: huesos fuera de orden`);
   extremes.push({ id, h: b.height });
 }
-check(!bad.length, bad.length ? `problemas: ${bad.slice(0, 6).join("; ")}` : "sin NaN, con sus huesos, en pose T y la cara dentro de su casilla");
-check(worst.tris < budget.maxTriangles / 4, `triángulos: como mucho ${worst.tris} (${worst.id}), muy por debajo de los ${budget.maxTriangles} de un avatar`);
+check(!bad.length, bad.length ? `problemas: ${[...new Set(bad)].slice(0, 6).join("; ")}` : "sin NaN, lisos, con sus huesos, en pose T y la cara dentro de su casilla");
+// Lisas y redondas pesan más que las facetadas (unos 3000): como los de serie ligeros, la mitad del presupuesto como mucho.
+check(worst.tris < budget.maxTriangles / 2, `triángulos: como mucho ${worst.tris} (${worst.id}), menos de la mitad de los ${budget.maxTriangles} de un avatar`);
 const hs = extremes.map((e) => e.h);
 check(Math.min(...hs) > 1.35 && Math.max(...hs) < 1.95, `alturas de ${Math.min(...hs).toFixed(2)} a ${Math.max(...hs).toFixed(2)} m`);
 
@@ -102,6 +119,55 @@ console.log("\nLos de la serie: los del pipeline (reparto.json)");
   const est = LP_PRESETS.find((p) => p.id === "estafador")!.recipe;
   check(est.top === "suit" && est.glasses === "sun" && est.mustache && est.hair === "slick", "el Estafador: traje, gafas de sol, bigote y engominado");
   check(LP_PRESETS.find((p) => p.id === "paqui")!.recipe.top === "housecoat" && LP_PRESETS.find((p) => p.id === "abuela")!.recipe.earrings === "pearls", "Paqui con su bata y la Abuela con sus perlas");
+}
+
+console.log("\nEl redondeo: el del vídeo (lp2_redondear.py → reparto.json)");
+{
+  const v = (JSON.parse(readFileSync(new URL("../src/fundas/lowpoly/reparto.json", import.meta.url), "utf8")) as { redondeo: Record<string, unknown> }).redondeo;
+  const diff = Object.keys(v).filter((k) => !same((LP_ROUND as Record<string, unknown>)[k], v[k]));
+  check(!diff.length, diff.length ? `números distintos de los del vídeo (cámbialos en LP_ROUND de build.ts, como allí): ${diff.join(", ")}` : `los mismos números: bisel del ${LP_ROUND.fraction * 100} %, ${Object.keys(LP_ROUND.balls).length} bolas, cabeza ×${LP_ROUND.head}`);
+  const extra = Object.keys(LP_ROUND).filter((k) => !(k in v));
+  check(!extra.length, extra.length ? `LP_ROUND con números que el vídeo ya no tiene: ${extra.join(", ")}` : "y ninguno de más");
+  // La cabeza (de su hueso a lo alto), un 18 % más grande que la bola del vídeo.
+  for (const p of LP_PRESETS) {
+    const b = buildLp(p.recipe);
+    const head = b.joints[LP_BONES.findIndex(([n]) => n === "head")]!;
+    const want = LP_ROUND.head * (0.17 + 0.18 * LP_ROUND.balls._cabeza![1]);
+    if (Math.abs(b.top - head[1] - want) > 0.002) check(false, `${p.id}: la cabeza mide ${(b.top - head[1]).toFixed(3)} m desde su hueso (debería ${want.toFixed(3)})`);
+  }
+  // La cara, pegada a la cabeza nueva y por fuera (el molde, con la cabeza ya más grande): cada punto de
+  // las dos capas, a 2,5–3,7 mm de la piel de la cabeza que tiene debajo.
+  const lin = (hex: string) => [0, 1, 2].map((i) => {
+    const s = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16) / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  const off: number[][] = [[], []];
+  for (const p of LP_PRESETS) {
+    const b = buildLp(p.recipe);
+    const skin = lin(p.recipe.skin);
+    const hi = LP_BONES.findIndex(([n]) => n === "head");
+    const H: number[][] = [];
+    for (let i = 0; i < b.matte.bone.length; i++)
+      if (b.matte.bone[i] === hi && [0, 1, 2].every((k) => Math.abs(b.matte.col[i * 3 + k]! - skin[k]!) < 1e-6)) H.push([b.matte.pos[i * 3]!, b.matte.pos[i * 3 + 1]!, b.matte.pos[i * 3 + 2]!]);
+    for (const [li, l] of [b.eyes, b.mouth].entries())
+      for (let i = 0; i < l.pos.length; i += 3) {
+        const L = [l.pos[i]!, l.pos[i + 1]!, l.pos[i + 2]!], n = [l.nrm[i]!, l.nrm[i + 1]!, l.nrm[i + 2]!];
+        let best = H[0]!, bd = Infinity;
+        for (const h of H) {
+          const d = Math.hypot(h[0]! - L[0]!, h[1]! - L[1]!, h[2]! - L[2]!);
+          if (d < bd) (bd = d), (best = h);
+        }
+        off[li]!.push((L[0]! - best[0]!) * n[0]! + (L[1]! - best[1]!) * n[1]! + (L[2]! - best[2]!) * n[2]!);
+      }
+  }
+  // Los ojos, en el molde (2,5 mm por fuera, y luego la cabeza ×1,18); la boca, 0,7 mm más afuera.
+  const mm = (x: number) => (x * 1000).toFixed(2);
+  const [eyes, mouth] = off.map((o) => [Math.min(...o), Math.max(...o)] as const) as [readonly [number, number], readonly [number, number]];
+  const ok = (r: readonly [number, number], want: number) => r[0] > want - 1e-4 && r[1] < want + 1e-4;
+  check(
+    ok(eyes, LP_ROUND.mould * LP_ROUND.head) && ok(mouth, (LP_ROUND.mould + 0.0007) * LP_ROUND.head),
+    `la cara, pegada a la cabeza: los ojos a ${mm(eyes[0])}–${mm(eyes[1])} mm por fuera y la boca a ${mm(mouth[0])}–${mm(mouth[1])} (el molde del vídeo, 2,5 mm, con la cabeza ×${LP_ROUND.head})`,
+  );
 }
 
 /**
@@ -229,5 +295,5 @@ console.log("\nLa boca al hablar");
   check(JSON.stringify(twice.words) === JSON.stringify(plan.words), "la misma en todos los clientes (del texto y la id)");
 }
 
-console.log(fails ? `\n${fails} fallo(s)` : "\nTodo bien: las fundas low-poly se montan, caben y hablan.");
+console.log(fails ? `\n${fails} fallo(s)` : "\nTodo bien: las fundas de «El Bloque» se montan, caben y hablan.");
 process.exit(fails ? 1 : 0);

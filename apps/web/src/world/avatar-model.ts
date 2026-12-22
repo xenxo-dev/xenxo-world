@@ -218,7 +218,7 @@ function fromVrm(vrm: VRM, scene: THREE.Group, decor: boolean): LoadedAvatar {
   const phone = attachPhone(vrm, animator.rig, vrm.scene.getWorldScale(new THREE.Vector3()).x);
   let blinkIn = 2 + Math.random() * 3;
   let blinkT = -1;
-  // La boca al hablar en el chat (people/mouth.ts), si el VRM trae las vocales (las fundas low-poly,
+  // La boca al hablar en el chat (people/mouth.ts), si el VRM trae las vocales (las fundas de «El Bloque»,
   // los de VRoid…). Solo se toca cuando cambia.
   const emx = vrm.expressionManager;
   const talks = !!emx && VISEMES.every((v) => emx.getExpression(v));

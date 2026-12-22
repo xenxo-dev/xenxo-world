@@ -168,14 +168,14 @@ export function DefaultAvatar({ color, motion }: { color: THREE.ColorRepresentat
  * Mientras carga se ve el muñeco articulado de respaldo.
  */
 /** `avatar`: el suyo; sin él, uno de serie según `seed`; `null`: aún no se sabe (solo el muñeco). */
-/** `lp`: su funda low-poly (el código de su receta, lp-avatar.ts): manda sobre `avatar` y se monta aquí. */
+/** `lp`: su funda de «El Bloque» (el código de su receta, lp-avatar.ts): manda sobre `avatar` y se monta aquí. */
 /** `extra`: gente de decorado (peatones, residentes): sin sombra. */
 /** `lite`: la versión ligera del avatar de serie (quien llega cuando ya hay mucha gente), con su sombra. */
 export function AvatarBody({ avatar, lp, seed, motion, extra = false, lite = false, onLoad }: { avatar?: AvatarRef | null; lp?: string | null; seed: string; motion: Motion; extra?: boolean; lite?: boolean; onLoad?: (loaded: boolean) => void }) {
   useFrame((_, dt) => advance(motion, Math.min(dt, 0.1)));
   const lpUrl = useLpUrl(lp);
   const fallback = <DefaultAvatar color={colorFor(seed)} motion={motion} />;
-  // Mientras se monta su funda low-poly, el muñeco (no el de serie: cambiaría dos veces).
+  // Mientras se monta su funda de «El Bloque», el muñeco (no el de serie: cambiaría dos veces).
   if (lp) return <CustomAvatar url={lpUrl} fallback={fallback} motion={motion} extra={extra} onLoad={onLoad} />;
   if (avatar === null) return fallback;
   const preset = avatar ? null : presetFor(seed);

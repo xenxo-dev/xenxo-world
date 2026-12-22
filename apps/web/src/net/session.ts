@@ -144,7 +144,7 @@ export async function startSession(displayName: string | undefined, chunkId: str
           capabilities: { xr: false, hand_tracking: false, haptics: false, lod: "medium", npc_host: true },
           display_name: guestName,
           // El de un invitado (elegido o el que le tocó en este navegador): así lo ven igual los demás.
-          // Con funda low-poly, también su código (la monta cada cliente; el de serie, para quien no la entienda).
+          // Con funda de «El Bloque», también su código (la monta cada cliente; el de serie, para quien no la entienda).
           ...(!accountToken() ? { avatar: { hash: guestPreset().hash, format: "vrm" as const }, ...(guestLp() ? { avatar_lp: guestLp()! } : {}) } : {}),
         }) as ClientMessage,
       );

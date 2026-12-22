@@ -1,9 +1,10 @@
 {
-  "leido": "2026-12-17",
+  "leido": "2026-12-22",
   "fuente": {
     "reparto": "bench/xen_toon/reparto_lp2.py",
     "formas": "bench/xen_toon/personajes.py",
-    "caras": "video_pipeline/shorts/lp2_caras.py"
+    "caras": "video_pipeline/shorts/lp2_caras.py",
+    "redondeo": "video_pipeline/shorts/lp2_redondear.py"
   },
   "cast": {
     "abuela": {
@@ -302,6 +303,70 @@
       ]
     }
   },
+  "redondeo": {
+    "fraction": 0.45,
+    "minWidth": 0.002,
+    "steps": [
+      0.03,
+      0.09,
+      0.2
+    ],
+    "segs": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "angle": 25,
+    "head": 1.18,
+    "mould": 0.0025,
+    "balls": {
+      "_cabeza": [
+        2,
+        0.985,
+        180
+      ],
+      "_pelo": [
+        1,
+        1.0,
+        50
+      ],
+      "_mono": [
+        2,
+        0.97,
+        180
+      ],
+      "_rizo.": [
+        1,
+        0.94,
+        180
+      ],
+      "_perla.": [
+        1,
+        1.0,
+        180
+      ],
+      "_oreja.": [
+        1,
+        0.97,
+        180
+      ],
+      "_hombro.": [
+        2,
+        0.94,
+        180
+      ],
+      "xen_capucha": [
+        1,
+        1.0,
+        50
+      ]
+    },
+    "wide": {
+      "_puno.": 1.13,
+      "_cinturon": 1.035
+    }
+  },
   "codigo": {
     "reparto": {
       "def persona": "a8a664e54ba658a8",
@@ -330,6 +395,13 @@
       "def boca": "42f4bc6ec76d66df",
       "def _plana": "3298d0f8d6ad4043",
       "def bocas_palabra": "19f2c7c42f8e19d4"
+    },
+    "redondeo": {
+      "def bola": "09940f52e6c5fb0c",
+      "def ensancha": "a940f247ef20deeb",
+      "def cual": "94362d548288d2d3",
+      "def capas": "789d7492b615decc",
+      "el resto": "09bbc6aabad5845e"
     }
   }
 }

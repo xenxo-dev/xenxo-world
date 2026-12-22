@@ -3,7 +3,7 @@
  * (`video_pipeline/shorts/lp2_caras.py`, `bocas_palabra`): a, e, i, o, u; m, b, p y v cierran; las
  * consonantes seguidas, una «i» pequeña. Sale del texto y del plan de `talk.ts` (las mismas horas de
  * cada palabra), así que todos los clientes ven la misma boca, sin red. La mueven las expresiones de
- * VRM que lo traigan (aa, ih, ou, ee, oh): las fundas low-poly y los VRM con visemas (VRoid…).
+ * VRM que lo traigan (aa, ih, ou, ee, oh): las fundas de «El Bloque» y los VRM con visemas (VRoid…).
  */
 
 export type Viseme = "aa" | "ih" | "ou" | "ee" | "oh";

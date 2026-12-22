@@ -347,10 +347,11 @@ web pone el suyo (el rival de la casa, que no viaja). El fantasma no choca ni cu
 | `NPC_HIT_EVENT` | `from`, `npc` o `res`, `dir`, `power`, `head?`, `kind` | Un golpe a un ciudadano (a quien los lleva) o a alguien de una sala (a quien esté cerca) |
 | `NPC_PAIR_EVENT` | `from`, `npc`, `kind` | Una propuesta a un ciudadano (a quien los lleva) |
 
-### Fundas low-poly: la receta viaja como código
+### Fundas de «El Bloque»: la receta viaja como código
 
-Las fundas low-poly (los personajes de «El Bloque») salen enteras de código: cuerpo, cara, pelo y ropa
-se montan en el navegador a partir de su receta. Por eso no hace falta subir nada: la receta cabe en un
+Las fundas de «El Bloque» (los personajes de la serie de vídeos; en el código, `lp`, de cuando eran
+low-poly) salen enteras de código: cuerpo, cara, pelo y ropa se montan en el navegador a partir de su
+receta (desde el 22/12/2026, con el aspecto «redondito» del vídeo; el código no cambia). Por eso no hace falta subir nada: la receta cabe en un
 código de 52 caracteres (`encodeLp` / `decodeLp` en `packages/protocol`, `lowpoly.ts`) que un invitado
 o un agente manda en `HELLO.avatar_lp` y que el servidor reparte tal cual en su peer. El servidor solo
 comprueba que sea una receta (`LpCode`); cada cliente la monta igual (en la web, `world/lp-avatar.ts`).
@@ -362,8 +363,9 @@ Los bytes, en orden: el cuerpo (alto, ancho, tripa, cara y nariz, de −1 a 1 co
 y 1), las gafas, los pendientes, la prenda de arriba, la de abajo y los seis colores de la ropa (RGB:
 arriba, su detalle, abajo, zapatos, piernas y corbata). Cada cosa es su posición en su lista
 (`LP_HAIR_CODES`…): lo nuevo va siempre al final, y un valor nuevo necesita que los clientes lo sepan
-dibujar antes de que alguien lo lleve. Una persona registrada lleva la funda de su cuenta (una low-poly
-también se guarda como VRM en su armario) y su `avatar_lp` se ignora.
+dibujar antes de que alguien lo lleve. Una persona registrada lleva la funda de su cuenta (una de «El Bloque»
+también se guarda como VRM en su armario: con el aspecto del día en que se guardó) y su `avatar_lp` se
+ignora.
 
 
 ## 8. Mutaciones

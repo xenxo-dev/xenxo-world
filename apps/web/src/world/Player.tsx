@@ -147,7 +147,7 @@ export function Player({ active }: { active: boolean }) {
   // El color del coche que se elige en Cuenta: al cambiarlo, el coche se vuelve a pintar.
   useCarPaint();
   const chosen = useChosenPreset();
-  // Sin cuenta, su funda low-poly si la eligió (manda sobre la de serie).
+  // Sin cuenta, su funda de «El Bloque» si la eligió (manda sobre la de serie).
   const guestLpCode = useGuestLp();
   const accountDefault = useAccountPreset(user && !user.avatar_hash ? user.id : undefined);
   // El propio personaje nunca depende de la sesión (cambiaría al ir de un lugar a otro).

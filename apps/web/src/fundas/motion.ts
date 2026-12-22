@@ -70,7 +70,7 @@ export async function buildMoving(r: Recipe | LpRecipe): Promise<MovingFunda> {
   let expressionManager: VRMExpressionManager | undefined;
   let lp = false;
   if (isLp(r)) {
-    // La low-poly: sus huesos ya se llaman como en VRM, y parpadea como en el mundo.
+    // La de «El Bloque»: sus huesos ya se llaman como en VRM, y parpadea como en el mundo.
     const o = lpObjects(r);
     root = o.root;
     meshes = o.meshes;

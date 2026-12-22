@@ -37,7 +37,7 @@ export function setChosenPreset(id: string | null) {
 }
 
 /*
- * Funda low-poly de un invitado (el código de su receta, en este navegador): manda sobre la de serie,
+ * Funda de «El Bloque» de un invitado (el código de su receta, en este navegador): manda sobre la de serie,
  * viaja en HELLO (`avatar_lp`) y cada cliente la monta (lp-avatar.ts). Con una de serie, ninguna.
  */
 let lpChosen: string | null = loadPref<string | null>("avatar_lp", null);

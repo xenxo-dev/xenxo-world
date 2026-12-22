@@ -1,5 +1,5 @@
 /**
- * La receta de una funda low-poly: la de los personajes de «El Bloque» (el reparto «low-poly 2» del
+ * La receta de una funda de «El Bloque»: la de los personajes de «El Bloque» (el reparto «low-poly 2» del
  * pipeline de vídeo, `bench/xen_toon/reparto_lp2.py`: cabeza grande facetada, la cara dibujada,
  * piezas rígidas y ropa con detalle). Viaja dentro del VRM como la de las fundas de MakeHuman
  * (`extras["xenxo:funda"]`), con `style: "lp"` para distinguirla.
@@ -23,7 +23,7 @@ import {
 import { cast as REPARTO } from "./reparto.json";
 
 /*
- * Los valores de cada cosa son los del código de las fundas low-poly (`packages/protocol`, lowpoly.ts:
+ * Los valores de cada cosa son los del código de las fundas de «El Bloque» (`packages/protocol`, lowpoly.ts:
  * así viajan en la sesión de un invitado). Las listas de aquí, en el orden en que se enseñan.
  */
 export type LpHair = LpHairCode;

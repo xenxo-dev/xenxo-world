@@ -30,7 +30,7 @@ import { coverWorld } from "../world/cover";
 
 type Tab = "base" | "body" | "face" | "skin" | "hair" | "clothes" | "synth" | LpTab;
 const TABS: Tab[] = ["base", "body", "face", "skin", "hair", "clothes", "synth"];
-/** Los dos estilos: el realista (MakeHuman) y el low-poly de «El Bloque» (fundas/lowpoly/). */
+/** Los dos estilos: el realista (MakeHuman) y el de «El Bloque» (fundas/lowpoly/). */
 type Style = "real" | "lp";
 const FACE_GROUPS: Record<string, string[]> = {
   head: ["head_width", "head_height", "head_depth", "head_fat", "head_round", "head_oval", "forehead", "forehead_slope"],
@@ -51,8 +51,8 @@ export interface FundaEditing {
 }
 
 /**
- * `start`: abrir en el estilo low-poly con esa receta (un personaje de la serie, desde el armario).
- * `onWorn`: quien no tiene cuenta se ha puesto la low-poly (se guarda en el navegador, sin subir nada).
+ * `start`: abrir en el estilo de «El Bloque» con esa receta (un personaje de la serie, desde el armario).
+ * `onWorn`: quien no tiene cuenta se ha puesto la de «El Bloque» (se guarda en el navegador, sin subir nada).
  */
 export default function FundaStudio({ onClose, onSaved, onWorn, editing, start, full }: { onClose: () => void; onSaved: (hash: string) => void; onWorn?: () => void; editing?: FundaEditing | null; start?: LpRecipe | null; full: boolean }) {
   useLang();
@@ -67,7 +67,7 @@ export default function FundaStudio({ onClose, onSaved, onWorn, editing, start, 
   const [name, setName] = useState(editing?.label ?? "");
   const [state, setState] = useState<"idle" | "saving" | "error" | "saved">("idle");
   const [error, setError] = useState("");
-  const [model, setModel] = useState<{ group: THREE.Group; tris: number; top: number; lp?: boolean } | null>(null);
+  const [model, setModel] = useState<{ group: THREE.Group; tris: number; top: number; lp?: boolean; faceDist?: number } | null>(null);
   const [cam, setCam] = useState<CamCmd>({ view: "body", n: 0, zoom: 1 });
   // El kit no llega (sin él no hay nada que montar) o la última vista no salió. Las dos cosas se
   // pueden reintentar, y la segunda se quita sola en cuanto una vista sale bien: en un móvil con
@@ -108,7 +108,7 @@ export default function FundaStudio({ onClose, onSaved, onWorn, editing, start, 
     if (building.current || !r || !open.current) return;
     want.current = null;
     building.current = true;
-    // La low-poly se monta al momento (sin kit que cargar); la realista, con el kit.
+    // La de «El Bloque» se monta al momento (sin kit que cargar); la realista, con el kit.
     const next = isLp(r) ? Promise.resolve().then(() => ({ ...lpPreview(r), lp: true })) : buildPreview(r);
     next
       .then((m) => {
@@ -163,7 +163,7 @@ export default function FundaStudio({ onClose, onSaved, onWorn, editing, start, 
   useEffect(() => void list.current?.scrollTo({ top: 0 }), [tab]);
   const zoom = (f: number) => setCam((c) => ({ ...c, n: c.n + 1, zoom: f }));
 
-  // Sin cuenta, la low-poly se lleva igual: su código va en la sesión y cada cliente la monta.
+  // Sin cuenta, la de «El Bloque» se lleva igual: su código va en la sesión y cada cliente la monta.
   const wearAsGuest = () => {
     setGuestLp(lpCode(lp));
     reconnect();
@@ -222,7 +222,7 @@ export default function FundaStudio({ onClose, onSaved, onWorn, editing, start, 
               <directionalLight position={[-2.5, 1.6, -1.5]} intensity={1.2} color="#9beaff" />
               <Suspense fallback={null}>{moving ? <MovingModel r={style === "lp" ? lp : recipe} act={act} still={model?.group ?? null} /> : model && <primitive object={model.group} />}</Suspense>
               <Floor />
-              <CameraRig cmd={cam} top={model?.top ?? 1.7} />
+              <CameraRig cmd={cam} top={model?.top ?? 1.7} faceDist={model?.faceDist} />
             </Canvas>
             {!model && !(kitFailed && style === "real") && !buildFailed && <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-cal/50">{t("funda.loading")}</p>}
             {((kitFailed && style === "real") || buildFailed) && (
@@ -290,7 +290,7 @@ export default function FundaStudio({ onClose, onSaved, onWorn, editing, start, 
         </div>
         {/* Controles */}
         <div className="flex min-h-0 min-w-0 flex-col border-t border-cal/10 duo:border-l duo:border-t-0">
-          {/* El estilo: realista o low-poly (los personajes de nuestra serie). */}
+          {/* El estilo: realista o el de «El Bloque» (los personajes de nuestra serie). */}
           <div role="group" aria-label={t("funda.style")} className="flex shrink-0 items-center gap-1.5 border-b border-cal/10 px-3 py-2 tight:py-1.5">
             <span className="mr-1 text-xs text-cal/50">{t("funda.style")}</span>
             {(["real", "lp"] as const).map((s) => (
@@ -429,7 +429,7 @@ function Acts({ act, onPick }: { act: Act; onPick: (a: Act) => void }) {
   );
 }
 
-/** Quita una vista previa: la low-poly lleva sus texturas (la cara); la realista las deja en su caché. */
+/** Quita una vista previa: la de «El Bloque» lleva sus texturas (la cara); la realista las deja en su caché. */
 function dropModel(m: { group: THREE.Group; lp?: boolean }) {
   if (m.lp) disposeLp(m.group);
   else dispose(m.group);
@@ -459,20 +459,21 @@ export interface CamCmd {
 /**
  * Cámara: va sola a la cara o al cuerpo entero (según la pestaña o los botones) a la altura real de
  * la funda; luego queda libre para girar, acercar o alejar (rueda, pellizco o botones) y desplazar.
+ * `faceDist`: a qué distancia se ve la cara (la de «El Bloque», con su cabeza grande, desde más lejos).
  */
-function CameraRig({ cmd, top }: { cmd: CamCmd; top: number }) {
+function CameraRig({ cmd, top, faceDist = 0.95 }: { cmd: CamCmd; top: number; faceDist?: number }) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const { camera } = useThree();
   const goal = useRef({ y: 0.9, dist: 4.4, active: true, level: true });
-  const last = useRef({ view: "", top: 0, n: -1 });
+  const last = useRef({ view: "", top: 0, n: -1, faceDist: 0 });
   useEffect(() => {
     const c = controls.current;
     const g = goal.current;
     const l = last.current;
-    if (cmd.view !== l.view || Math.abs(top - l.top) > 0.01) {
+    if (cmd.view !== l.view || Math.abs(top - l.top) > 0.01 || Math.abs(faceDist - l.faceDist) > 0.01) {
       // La cara: a la altura de los ojos (unos 11 cm bajo lo alto de la cabeza).
       g.y = cmd.view === "face" ? top - 0.11 : top * 0.52;
-      g.dist = cmd.view === "face" ? 0.95 : Math.max(3, top * 2.65);
+      g.dist = cmd.view === "face" ? faceDist : Math.max(3, top * 2.65);
       g.active = true;
       g.level = true;
     } else if (cmd.n !== l.n && c) {
@@ -481,8 +482,8 @@ function CameraRig({ cmd, top }: { cmd: CamCmd; top: number }) {
       g.active = true;
       g.level = false;
     }
-    last.current = { view: cmd.view, top, n: cmd.n };
-  }, [cmd, top, camera]);
+    last.current = { view: cmd.view, top, n: cmd.n, faceDist };
+  }, [cmd, top, faceDist, camera]);
   useFrame((_, dt) => {
     const c = controls.current;
     const g = goal.current;

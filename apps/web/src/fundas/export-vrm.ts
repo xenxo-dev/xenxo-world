@@ -86,7 +86,7 @@ function metaOf(copyright: string) {
 }
 
 /**
- * Una funda low-poly (fundas/lowpoly/) a VRM 1.0: los huesos ya se llaman como en VRM y la cara lleva
+ * Una funda de «El Bloque» (fundas/lowpoly/) a VRM 1.0: los huesos ya se llaman como en VRM y la cara lleva
  * sus expresiones: parpadear, las vocales al hablar (aa, ih, ou, ee, oh) y las emociones, cada una
  * moviendo la textura de los ojos o de la boca a su casilla (`textureTransformBinds`, binarias: nunca
  * se ven dos casillas a medias). Las emociones tapan el parpadeo y la boca mientras duran.
@@ -118,7 +118,7 @@ export async function exportLp(r: LpRecipe): Promise<FundaFile> {
         ...(json.extensions ?? {}),
         VRMC_vrm: {
           specVersion: "1.0",
-          meta: metaOf("Hecha en el configurador de fundas de xenxo.io, con el estilo low-poly de «El Bloque» (diseño propio de xenxo)"),
+          meta: metaOf("Hecha en el configurador de fundas de xenxo.io, con el estilo de «El Bloque» (diseño propio de xenxo)"),
           humanoid: { humanBones },
           expressions: {
             preset: {

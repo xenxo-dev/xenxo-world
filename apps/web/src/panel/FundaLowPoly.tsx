@@ -1,5 +1,5 @@
 /**
- * Las pestañas del estilo low-poly del configurador de fundas (fundas/lowpoly/): el personaje de
+ * Las pestañas del estilo de «El Bloque» del configurador de fundas (fundas/lowpoly/): el personaje de
  * partida (los de «El Bloque») y la piel, el cuerpo, la cara, el pelo y la ropa.
  */
 import { hasKey, t, type Key } from "../i18n";

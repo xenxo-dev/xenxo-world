@@ -1,8 +1,8 @@
 /**
- * La funda low-poly en Three.js: el esqueleto en pose T con los huesos de VRM, el cuerpo en una malla
- * con colores por vértice (dos materiales: lo mate y lo que brilla) y la cara en dos capas con sus hojas
- * de dibujos (faces.ts). Lo mismo sirve para la vista previa (con los brazos bajados), para verla en
- * movimiento (motion.ts) y para exportarla a VRM (export-vrm.ts).
+ * La funda de «El Bloque» en Three.js: el esqueleto en pose T con los huesos de VRM, el cuerpo en una
+ * malla lisa con colores por vértice (dos materiales: lo mate y lo que brilla) y la cara en dos capas
+ * con sus hojas de dibujos (faces.ts). Lo mismo sirve para la vista previa (con los brazos bajados),
+ * para verla en movimiento (motion.ts) y para exportarla a VRM (export-vrm.ts).
  */
 import * as THREE from "three";
 import { buildLp, LP_BONES, type LpBuild, type LpFaceLayer, type LpMesh } from "./build";
@@ -56,14 +56,15 @@ export function lpObjects(r: LpRecipe, faces = true): LpObjects {
     if (!m.pos.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(m.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(m.nrm, 3));
     // El color en un byte por canal (en lineal; lo que se pierde no se nota en colores lisos).
     const col = new Uint8Array(m.col.length);
     for (let i = 0; i < col.length; i++) col[i] = Math.round(Math.min(1, Math.max(0, m.col[i]!)) * 255);
     g.setAttribute("color", new THREE.BufferAttribute(col, 3, true));
     rigid(g, m.bone);
     g.setIndex(m.index);
-    // Sin normales: facetado (como en el vídeo), también al cargar el VRM (GLTFLoader lo pone solo).
-    skinned(g, new THREE.MeshStandardMaterial({ name, vertexColors: true, roughness, metalness: 0, flatShading: true }), name);
+    // Lisa, como en el vídeo desde el redondeo (antes, facetada).
+    skinned(g, new THREE.MeshStandardMaterial({ name, vertexColors: true, roughness, metalness: 0 }), name);
   };
   body(b.matte, "lp_body", 0.86);
   body(b.gloss, "lp_gloss", 0.36);
@@ -75,6 +76,7 @@ export function lpObjects(r: LpRecipe, faces = true): LpObjects {
     const layer = (l: LpFaceLayer, canvas: HTMLCanvasElement, name: string) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(l.pos, 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(l.nrm, 3));
       // La primera casilla de la hoja (arriba a la izquierda): las expresiones mueven la textura.
       const uv = new Float32Array(l.uv.length);
       for (let i = 0; i < l.uv.length; i += 2) {
@@ -89,7 +91,7 @@ export function lpObjects(r: LpRecipe, faces = true): LpObjects {
       tex.anisotropy = 4;
       // Mezclada (no recortada): de lejos, con las mipmaps, un recorte se comía las cejas y el borde de
       // los ojos (quedaban dos puntos). Va encima de la cabeza y sin escribir profundidad.
-      const mat = new THREE.MeshStandardMaterial({ name, map: tex, transparent: true, depthWrite: false, roughness: 0.6, metalness: 0, flatShading: true });
+      const mat = new THREE.MeshStandardMaterial({ name, map: tex, transparent: true, depthWrite: false, roughness: 0.6, metalness: 0 });
       skinned(g, mat, name);
       return mat;
     };
@@ -112,8 +114,12 @@ function rigid(g: THREE.BufferGeometry, bone: number[]) {
   g.setAttribute("skinWeight", new THREE.BufferAttribute(w, 4, true));
 }
 
-/** La vista previa del configurador: la funda con los brazos bajados, quieta. */
-export function lpPreview(r: LpRecipe): { group: THREE.Group; tris: number; top: number } {
+/**
+ * La vista previa del configurador: la funda con los brazos bajados, quieta. Para la vista de la cara,
+ * `top` (la cámara mira 11 cm por debajo: FundaStudio) y `faceDist` dejan la cabeza entera, con el
+ * pelo, en el centro (es grande: la de «El Bloque» mide casi medio metro con el pelo).
+ */
+export function lpPreview(r: LpRecipe): { group: THREE.Group; tris: number; top: number; faceDist: number } {
   const o = lpObjects(r);
   const at = (n: string) => o.bones[LP_BONES.findIndex(([b]) => b === n)]!;
   at("leftUpperArm").rotation.z = -1.25;
@@ -123,8 +129,10 @@ export function lpPreview(r: LpRecipe): { group: THREE.Group; tris: number; top:
   at("rightLowerArm").rotation.y = 0.15;
   o.root.updateMatrixWorld(true);
   for (const m of o.meshes) m.frustumCulled = false;
-  // La cámara de la cara mira 11 cm por debajo de `top` (FundaStudio): aquí, a los ojos.
-  return { group: o.root, tris: o.build.tris, top: o.build.top - 0.08 };
+  const { chin, height } = o.build;
+  // Con fov 28°, de la barbilla a lo más alto del pelo y un poco de aire.
+  const faceDist = Math.max(0.95, ((height - chin) * 1.25) / (2 * Math.tan((14 * Math.PI) / 180)));
+  return { group: o.root, tris: o.build.tris, top: (chin + height) / 2 + 0.11, faceDist };
 }
 
 /** Libera lo que ha creado `lpObjects` (las texturas de la cara no van a ninguna caché). */

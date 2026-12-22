@@ -1,5 +1,5 @@
 /**
- * Las caras de las fundas low-poly: los ojos (con cejas) y la boca dibujados como en el vídeo
+ * Las caras de las fundas de «El Bloque»: los ojos (con cejas) y la boca dibujados como en el vídeo
  * (`video_pipeline/shorts/lp2_caras.py`, que los pinta con PIL), aquí con el lienzo del navegador.
  * Nada de imágenes de fuera: todo sale de estos números.
  *

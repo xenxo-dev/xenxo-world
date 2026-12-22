@@ -230,10 +230,10 @@ function CarPaints() {
   );
 }
 
-/** `lp`: una funda low-poly (el código de su receta); su `hash` es entonces `lp:` y el código. */
+/** `lp`: una funda de «El Bloque» (el código de su receta); su `hash` es entonces `lp:` y el código. */
 type Look = { hash: string; name: string; own: boolean; lp?: string };
 
-/** Los personajes de «El Bloque» (low-poly), con su código: se los pone cualquiera, también sin cuenta. */
+/** Los personajes de «El Bloque», con su código: se los pone cualquiera, también sin cuenta. */
 const LP_LOOKS = LP_PRESETS.map((p) => ({ id: p.id, code: lpCode(p.recipe), recipe: p.recipe }));
 const lpName = (id: string) => {
   const k = `funda.lp.preset.${id}` as Key;
@@ -241,7 +241,7 @@ const lpName = (id: string) => {
   return s === k ? id : s;
 };
 
-/** La miniatura de una low-poly (sin imágenes: sus colores de piel, pelo y ropa). */
+/** La miniatura de una de «El Bloque» (sin imágenes: sus colores de piel, pelo y ropa). */
 function LpToken({ code }: { code: string }) {
   const r = lpFromCode(code);
   if (!r) return null;
@@ -275,7 +275,7 @@ function Wardrobe() {
   const [note, setNote] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  /** Configurador abierto (para una nueva, para editar una con su receta o desde un personaje low-poly). */
+  /** Configurador abierto (para una nueva, para editar una con su receta o desde un personaje de «El Bloque»). */
   const [studio, setStudio] = useState<{ editing: FundaEditing | null; start?: LpRecipe | null } | null>(null);
   const guestLpCode = useGuestLp();
   /** Receta de la funda propia que se ve (si se hizo en el configurador). */
@@ -296,12 +296,12 @@ function Wardrobe() {
     };
   }, [user?.id, version]);
 
-  // Sin cuenta, la low-poly (si lleva una) manda sobre la de serie.
+  // Sin cuenta, la de «El Bloque» (si lleva una) manda sobre la de serie.
   const worn = user ? user.avatar_hash : guestLpCode ? `lp:${guestLpCode}` : (chosen?.hash ?? null);
   const own: Look[] = (skins ?? []).map((k, i) => ({ hash: k.hash, name: k.label || t("wardrobe.slot", { n: i + 1 }), own: true }));
   const presets: Look[] = AVATAR_PRESETS.map((p) => ({ hash: p.hash, name: p.name, own: false }));
   const lpLooks: Look[] = LP_LOOKS.map((l) => ({ hash: `lp:${l.code}`, name: lpName(l.id), own: false, lp: l.code }));
-  // La low-poly que se hizo un invitado en el configurador (si no es una de la serie tal cual).
+  // La de «El Bloque» que se hizo un invitado en el configurador (si no es una de la serie tal cual).
   const mineLp: Look | null = !user && guestLpCode && !LP_LOOKS.some((l) => l.code === guestLpCode) ? { hash: `lp:${guestLpCode}`, name: t("wardrobe.lpYours"), own: false, lp: guestLpCode } : null;
   const lpAll = mineLp ? [mineLp, ...lpLooks] : lpLooks;
   const all = [...own, ...lpAll, ...presets];
@@ -389,7 +389,7 @@ function Wardrobe() {
           {isWorn ? (
             <p className="text-center text-sm text-neon-suave">✓ {t("wardrobe.wearing")}</p>
           ) : shown.lp && user ? (
-            // Con cuenta, una low-poly se guarda en el armario como cualquier funda (desde el configurador).
+            // Con cuenta, una de «El Bloque» se guarda en el armario como cualquier funda (desde el configurador).
             <Button variant="primary" className="w-full" onClick={() => setStudio({ editing: null, start: lpFromCode(shown.lp) })}>
               {t("wardrobe.lpMakeOwn")}
             </Button>
@@ -522,7 +522,7 @@ function Wardrobe() {
           />
         )}
 
-        {/* Los personajes de «El Bloque» (low-poly): sin cuenta también */}
+        {/* Los personajes de «El Bloque»: sin cuenta también */}
         <p className="mb-1 mt-6 text-sm font-medium text-cal/80">{t("wardrobe.lpTitle")}</p>
         <p className="mb-2 text-xs text-cal/50">{t(user ? "wardrobe.lpNoteUser" : "wardrobe.lpNote")}</p>
         <div className="grid grid-cols-4 gap-2">
