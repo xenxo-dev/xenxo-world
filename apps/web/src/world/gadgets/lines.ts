@@ -54,6 +54,23 @@ export function zipLines(): readonly Line[] {
   return lines;
 }
 
+/** Por qué cable va quien está ahí (visto desde fuera: su pose dice que va por uno), con el punto en `out`; o null. */
+export function lineNear(x: number, z: number, out: { x: number; y: number; z: number }): Line | null {
+  let best: Line | null = null, far = 1.5, s = 0;
+  for (const l of zipLines()) {
+    const rx = x - l.ax, rz = z - l.az;
+    const along = rx * l.fx + rz * l.fz;
+    if (along < -1 || along > l.flat + 1) continue;
+    const off = Math.abs(rx * l.fz - rz * l.fx);
+    if (off >= far) continue;
+    best = l;
+    far = off;
+    s = (Math.min(l.flat, Math.max(0, along)) / l.flat) * l.len;
+  }
+  if (best) linePoint(best, s, out);
+  return best;
+}
+
 /** Un punto del cable, a `s` m de su principio (con su comba). */
 export function linePoint(l: Line, s: number, out: { x: number; y: number; z: number }) {
   const u = Math.min(1, Math.max(0, s / l.len));

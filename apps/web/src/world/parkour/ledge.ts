@@ -12,7 +12,8 @@
  *
  * Las medidas, de la mano de cada avatar (rig.ts → size.grip): así los dedos caen en el canto en
  * cualquiera. Lo mismo para quien se ve colgado desde fuera (Avatars.tsx: el canto, de las reglas de
- * moves.ts, `ledgeHandsAt`), y el dibujo sube o baja igual (`hangLift`).
+ * moves.ts, `ledgeHandsAt`), y el dibujo sube o baja igual (`hangLift`). En una tirolina, igual, del tubo
+ * de su manillar (`zipHands`).
  */
 import type { Parkour } from "./moves";
 import { BODY, type PersonFx, type Target } from "../people/rig";
@@ -59,6 +60,19 @@ export function ledgeHandsAt(fx: PersonFx, nx: number, nz: number, lx: number, l
   const down = size.grip - OVER;
   put(fx.reachL, nx, nz, lx, ly, lz, w, -1, top, size.hand, down);
   put(fx.reachR, nx, nz, rx, ry, rz, w, 1, top, size.hand, down);
+}
+
+/** El manillar de una tirolina (lo dibuja gadgets/Gadgets.tsx): lo que cuelga su tubo por debajo del cable, su radio y a cuánto del medio va cada mano (m). */
+export const ZIP_BAR = { drop: 0.05, r: 0.02, hand: 0.2 };
+
+/** Las dos manos en el manillar de una tirolina, con peso `w`: (x, y, z), por dónde va del cable; (dx, dz), hacia dónde (unidad, en planta). */
+export function zipHands(fx: PersonFx, x: number, y: number, z: number, dx: number, dz: number, w: number) {
+  // Como de un canto: el tubo, con la palma en la cara que mira a quien cuelga y los dedos por encima.
+  const top = y - ZIP_BAR.drop + ZIP_BAR.r;
+  const cx = x - dx * ZIP_BAR.r, cz = z - dz * ZIP_BAR.r;
+  // A su derecha, mirando hacia donde va: (−dz, dx).
+  const rx = -dz * ZIP_BAR.hand, rz = dx * ZIP_BAR.hand;
+  ledgeHandsAt(fx, -dx, -dz, cx - rx, top, cz - rz, cx + rx, top, cz + rz, w, 0);
 }
 
 /**

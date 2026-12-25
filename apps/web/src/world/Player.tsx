@@ -9,7 +9,7 @@ import type { AvatarRef } from "@xenxo/protocol";
 import { useAccount } from "../net/account";
 import { AvatarBody, ChatBubble } from "./Avatars";
 import { createMotion, smoothSpeed, type Motion } from "./motion";
-import { cameraReach, findSeat, groundHeight } from "./collision";
+import { cameraReach, findSeat, groundHeight, rayReach } from "./collision";
 import { boost, poseFlush } from "../net/activity-store";
 import { STEP_UP, createBody, moveScale, placeBody, requestJump, stepBody, type Body } from "./locomotion";
 import { TurnLean } from "./leap";
@@ -33,14 +33,14 @@ import { fighterNear } from "../net/people";
 import { PoseSender, RACE_RANGE_M, SEND_EVERY_MS, SEND_TIGHT_MS, TIGHT_RANGE_M } from "../net/pose-send";
 import { CAPTURED_GESTURES, preloadParkour, UPPER_EMOTES } from "./animation";
 import { createParkour, FLOW_SPEED, parkourStep, resetParkour, type Parkour, type ParkourInput } from "./parkour/moves";
-import { hangLift, ledgeHands } from "./parkour/ledge";
+import { hangLift, ledgeHands, zipHands } from "./parkour/ledge";
 import { gun, gunFrame, resetGun, SELF_GUN } from "./people/guns";
 import { HeldWeapon } from "./people/HeldWeapon";
 import { cineCamera } from "./cine/camera";
 import { chatSay, SAY_OVER, sayFromChat } from "./people/say-chat";
 import { ringHint } from "./people/ring";
-import { gadgetsAfter, gadgetsBefore, gadgetsHere, resetGadgets, ride } from "./gadgets/physics";
-import { climbFrame, climbView } from "./gadgets/climb";
+import { gadgetFx, gadgetsAfter, gadgetsBefore, gadgetsHere, resetGadgets, ride } from "./gadgets/physics";
+import { climbFrame, climbReach, climbView } from "./gadgets/climb";
 import { drawMoved } from "./gadgets/moved";
 import { cine } from "./cine/state";
 
@@ -77,6 +77,9 @@ const _fwd = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 const _camWant = new THREE.Vector3();
+const _camAt = new THREE.Vector3();
+/** ¿Hay algo entre la cámara y quien juega? Lo que la contiene no cuenta (gadgets/climb.ts → climbReach). */
+const camCovered = () => rayReach(_camAt.x, _camAt.y, _camAt.z, _camTarget.x, _camTarget.y, _camTarget.z) < 0.97;
 const _headP = new THREE.Vector3();
 const _headQ = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -532,7 +535,13 @@ export function Player({ active }: { active: boolean }) {
         // Las manos en el borde o en la valla: agarradas al canto o apoyadas encima (parkour/ledge.ts,
         // con la IK del esqueleto, people/rig.ts).
         const fx = motion.fx;
-        if (fx && parkour && pk.hand.w > 0.01) {
+        const zip = parkour && pk.move === "zip";
+        if (fx && zip) {
+          // En una tirolina, en su manillar (donde lo dibuja gadgets/Gadgets.tsx).
+          const g = gadgetFx.zip;
+          zipHands(fx, g.x, g.y, g.z, g.fx, g.fz, Math.min(1, pk.t / 0.12));
+          pkHands.current = true;
+        } else if (fx && parkour && pk.hand.w > 0.01) {
           ledgeHands(pk, fx);
           pkHands.current = true;
         } else if (fx && pkHands.current) {
@@ -544,7 +553,8 @@ export function Player({ active }: { active: boolean }) {
         // también baja lo que les sobre (con brazos largos colgaba con los codos doblados y la muñeca
         // forzada), sin meter los pies en el suelo; al trepar, eso se recoge poco a poco.
         const rigNow = fx?.rig;
-        if (parkour && (pk.move === "hang" || pk.move === "climb") && pk.hand.w > 0.5 && rigNow) {
+        if (zip && rigNow) pkLift.current = hangLift(pkLift.current, rigNow.reachLift, dt, true, -1);
+        else if (parkour && (pk.move === "hang" || pk.move === "climb") && pk.hand.w > 0.5 && rigNow) {
           const hanging = pk.move === "hang";
           const floor = hanging ? groundHeight(body.x + pk.ox, body.z + pk.oz, 0.2, body.y + 0.1) + 0.05 - body.y : 0;
           pkLift.current = hangLift(pkLift.current, rigNow.reachLift, dt, hanging, floor);
@@ -617,8 +627,9 @@ export function Player({ active }: { active: boolean }) {
           );
           // (Y no se le echa encima cada vez que pasa junto a algo.)
           const reach = down > 0.3 ? 1 : cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z, true);
-          // Acercarse al instante (no atravesar), alejarse con suavidad.
-          camReach.current = reach < camReach.current ? reach : camReach.current + (reach - camReach.current) * Math.min(1, dt * 3);
+          // Acercarse al instante (no atravesar), alejarse con suavidad. En una torre, sin tirones (gadgets/climb.ts).
+          _camAt.lerpVectors(_camTarget, _camWant, camReach.current);
+          camReach.current = world.parkour && pk.fluid ? climbReach(camReach.current, reach, dt, camCovered) : reach < camReach.current ? reach : camReach.current + (reach - camReach.current) * Math.min(1, dt * 3);
           cam.position.lerpVectors(_camTarget, _camWant, camReach.current);
           cam.lookAt(_camTarget);
         }

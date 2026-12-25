@@ -703,7 +703,7 @@ for (const p of presets) {
   // parkour/moves.ts no se puede cargar aquí (sin Vite no hay import.meta.env): sus medidas de colgado,
   // tal cual (HANG_DROP; HANG_OFF − HANG_IN, de BODY_RADIUS + 0.05 − 0.18).
   const HANG_DROP = 2.05, HANG_GAP = 0.32 + 0.05 - 0.18;
-  const { ledgeHands } = await import("../src/world/parkour/ledge.ts");
+  const { ledgeHands, zipHands, ZIP_BAR } = await import("../src/world/parkour/ledge.ts");
   const { createFx } = await import("../src/world/people/rig.ts");
   type Pk = Parameters<typeof ledgeHands>[0];
   // La pared en z = WALL (el bloque, por detrás: z > WALL y por debajo de TOP), de cara a quien
@@ -757,6 +757,26 @@ for (const p of presets) {
     check(hands.every(({ over }) => over > -0.03 && over < 0.04), `${p.id}, colgado: los dedos, doblados por encima del canto (${hands.map(({ over }) => cm(over)).join(" y ")})`);
     check(worst < 0.012, `${p.id}, colgado: ni el antebrazo ni la mano se meten en el bloque (${cm(worst)}${where ? `, la ${where === "left" ? "izquierda" : "derecha"}` : ""})`);
     check(bend < 45 * DEG, `${p.id}, colgado: la muñeca, casi recta (${deg(bend)})`);
+
+    // En una tirolina (ZIP_DROP de moves.ts por debajo del cable, hacia +z): cada mano, en el tubo del
+    // manillar. Antes nadie las llevaba y el manillar iba medio metro por encima de los puños.
+    const ZIP_DROP = 2.2, BAR = ZIP_DROP - ZIP_BAR.drop;
+    for (let i = 0; i < 90; i++) {
+      vrm.scene.position.y = lift;
+      vrm.scene.updateMatrixWorld(true);
+      posed.at((i / 60) % 1.6);
+      zipHands(fx, 0, ZIP_DROP, 0, 0, 1, 1);
+      fx.rig.apply(1 / 60, fx);
+      vrm.scene.updateMatrixWorld(true);
+      lift = Math.min(0.6, Math.max(-0.3, lift + fx.rig.reachLift * Math.min(1, (1 / 60) * 14)));
+    }
+    const grip = (["left", "right"] as const).map((side) => {
+      const h = posed.hand(side), W = at(`${side}Hand`);
+      // De la palma al tubo, y las puntas por encima de él.
+      const over = Math.min(...["Index", "Middle", "Ring", "Little"].map((f) => at(`${side}${f}Distal`).y)) - BAR;
+      return { d: Math.hypot(h.palm.z, h.palm.y - BAR), x: Math.abs(h.palm.x), over, bend: armOf(posed, side).wrist, up: W.y - at(`${side}UpperArm`).y };
+    });
+    check(grip.every((g) => g.d < 0.09 && g.x > 0.14 && g.x < 0.26 && g.over > -0.02 && g.over < 0.07 && g.bend < 45 * DEG), `${p.id}, en la tirolina: las dos manos en el manillar (a ${grip.map((g) => cm(g.d)).join(" y ")} del tubo; los dedos, ${grip.map((g) => cm(g.over)).join(" y ")} por encima; la muñeca, ${grip.map((g) => deg(g.bend)).join(" y ")})`);
   }
 }
 

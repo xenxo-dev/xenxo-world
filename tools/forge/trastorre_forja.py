@@ -14,7 +14,7 @@ import bmesh
 from mathutils import Matrix, Vector
 
 from kit import Part, finish, mat
-from trastorre import AX, AZ, DECK, FAN_ROD, GATE, INFO, JIB, MAST, MAT_H, MAT_L, MAT_W, SIGN_H, SIGN_W, SIGN_Z, STAGE, STAGE_COLOR, Plan, plan, polar, rot, signs
+from trastorre import AX, AZ, DECK, FAN_ROD, GATE, INFO, POLE, JIB, MAST, MAT_H, MAT_L, MAT_W, SIGN_H, SIGN_W, SIGN_Z, STAGE, STAGE_COLOR, Plan, plan, polar, rot, signs
 from trastos import TRASTOS
 
 _PLAN: Plan | None = None
@@ -501,13 +501,27 @@ def billboard(q: Part, L: float, H: float, D: float, detail: int) -> None:
 
 
 def chimney(q: Part, L: float, H: float, D: float, detail: int) -> None:
-    """Un tiro de ladrillo con su remate."""
+    """
+    Un tiro de ladrillo con su remate. Por dentro, hueco del todo: subiendo de pared en pared la cámara se
+    mete en él, y una tapa a media altura taparía a quien sube.
+    """
     brick, cap = mat("azulejo", "#b4553a"), mat("hormigon", "#b9b3a6")
-    box(q, L, H - 0.18, D, brick)
+    box(q, L, H - 0.18, D, brick, skip=("+z",))
     # Hiladas que asoman un poco.
     for z in ([0.6, 1.9, 3.2, 4.5] if detail else [1.9, 4.5]):
-        box(q, L + 0.05, 0.14, D + 0.05, brick, z0=z)
-    box(q, L, 0.18, D, cap, z0=H - 0.18)
+        course(q, L / 2, D / 2, 0.025, z, z + 0.14, brick)
+    box(q, L, 0.18, D, cap, z0=H - 0.18, skip=("-z",))
+
+
+def course(q: Part, x: float, y: float, out: float, z0: float, z1: float, m) -> None:
+    """Una hilada que asoma `out` alrededor de una caja de medio lado (x, y): solo lo que se ve por fuera."""
+    a, b = x + out, y + out
+    outer, inner = [(-a, -b), (a, -b), (a, b), (-a, b)], [(-x, -y), (x, -y), (x, y), (-x, y)]
+    for i in range(4):
+        j = (i + 1) % 4
+        q.poly([(*outer[i], z0), (*outer[j], z0), (*outer[j], z1), (*outer[i], z1)], m)
+        q.poly([(*outer[i], z1), (*outer[j], z1), (*inner[j], z1), (*inner[i], z1)], m)
+        q.poly([(*inner[i], z0), (*inner[j], z0), (*outer[j], z0), (*outer[i], z0)], m)
 
 
 def support(p: Part, m: dict, y0: float, detail: int) -> None:
@@ -518,7 +532,7 @@ def support(p: Part, m: dict, y0: float, detail: int) -> None:
     a, r = polar_of(m["p"][0], m["p"][2])
     mv = m.get("mover") or {}
     if name in ("plate", "clock_wall", "dartboard"):
-        bar(p, B(x, y - 2.4, z), B(x, y + 0.02, z), 0.13, 0.13, metal, up=(0, 1, 0), caps=False)
+        bar(p, B(x, y - m.get("pole", POLE), z), B(x, y + 0.02, z), 0.13, 0.13, metal, up=(0, 1, 0), caps=False)
     elif name == "fan":
         bar(p, B(x, y + TRASTOS["fan"].h * m["scale"] - 0.05, z), B(x, y + m["top"] + FAN_ROD, z), 0.16, 0.16, metal, up=(0, 1, 0), caps=False)
     elif name == "drawer":

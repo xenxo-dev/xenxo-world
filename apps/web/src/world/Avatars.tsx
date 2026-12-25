@@ -21,7 +21,9 @@ import { useLpUrl } from "./lp-avatar";
 import { FONT_URL } from "./font";
 import { advance, createMotion, smoothSpeed, type Motion } from "./motion";
 import { HANG_CLIMB_S, HANG_DROP, HANG_IN, HANG_OFF } from "./parkour/moves";
-import { hangLift, ledgeHandsAt, onTopAt } from "./parkour/ledge";
+import { hangLift, ledgeHandsAt, onTopAt, zipHands } from "./parkour/ledge";
+import { lineNear } from "./gadgets/lines";
+import { riderHandle } from "./gadgets/riders";
 import { presetFor } from "./presets";
 import { applyCarPose, CarModel, createCarHandle, createCarPose } from "./vehicle/CarModel";
 import { fromWire } from "./vehicle/damage";
@@ -227,6 +229,7 @@ function crowdedFor(id: string, full: number): boolean {
 }
 
 const _ride = new THREE.Vector3();
+const _cable = { x: 0, y: 0, z: 0 };
 
 function RemoteAvatar({ sessionId, name, avatar, lp, paint, plate }: { sessionId: string; name: string; avatar?: AvatarRef; lp?: string; paint: string; plate: string }) {
   const body = useRef<THREE.Group>(null);
@@ -468,7 +471,13 @@ function RemoteAvatar({ sessionId, name, avatar, lp, paint, plate }: { sessionId
       // Las manos, hasta los tres cuartos de trepar (como moves.ts) y se sueltan en un momento.
       const handW = !pkHang.on ? 0 : hangE || pkHang.t < HANG_CLIMB_S * 0.75 ? 1 : Math.max(0, 1 - (pkHang.t - HANG_CLIMB_S * 0.75) / (HANG_CLIMB_S * 0.15));
       const fxr = motion.fx;
-      if (fxr && handW > 0.01) {
+      // En una tirolina: las manos en su manillar, en el cable por el que va.
+      const cable = pkE === "pk_zip" ? lineNear(d.x, d.z, _cable) : null;
+      if (cable) riderHandle(_cable.x, _cable.y, _cable.z, cable.fx, cable.fz);
+      if (fxr && cable) {
+        zipHands(fxr, _cable.x, _cable.y, _cable.z, cable.fx, cable.fz, 1);
+        pkHang.hands = true;
+      } else if (fxr && handW > 0.01) {
         const rx = -pkHang.fz, rz = pkHang.fx;
         const step = pkE === "pk_shimmy_r" ? Math.sin(pkHang.sh * 12) : pkE === "pk_shimmy_l" ? -Math.sin(pkHang.sh * 12) : 0;
         const sl = -0.21 + Math.max(0, -step) * 0.12, sr = 0.21 + Math.max(0, step) * 0.12;
@@ -495,7 +504,8 @@ function RemoteAvatar({ sessionId, name, avatar, lp, paint, plate }: { sessionId
       const inW = hangE ? 1 : pkHang.on ? Math.max(0, 1 - Math.max(0, pkHang.t - 0.44) / 0.5) : 0;
       pkHang.off += (inW - pkHang.off) * Math.min(1, dt * 12);
       const rigR = fxr?.rig;
-      if (handW > 0.5 && rigR) {
+      if (cable && rigR) pkHang.lift = hangLift(pkHang.lift, rigR.reachLift, dt, true, -1);
+      else if (handW > 0.5 && rigR) {
         const floor = hangE ? groundHeight(d.x + pkHang.fx * HANG_IN, d.z + pkHang.fz * HANG_IN, 0.2, d.y + 0.1) + 0.05 - d.y : 0;
         pkHang.lift = hangLift(pkHang.lift, rigR.reachLift, dt, hangE, floor);
       } else pkHang.lift *= 1 - Math.min(1, dt * 8);

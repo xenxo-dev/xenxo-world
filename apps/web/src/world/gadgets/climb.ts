@@ -14,6 +14,34 @@ import { climbAt, gadgetClock, type Climb } from "./physics";
 /** Lo que hace la cámara (Player.tsx): cuánto se abre (grados) y cuánto se pone encima al caer (0–1). */
 export const climbView = { fov: 0, fall: 0 };
 
+/** Cuánto (s) tiene que quedarse algo entre la cámara y quien sube para que la cámara se acerque, y a qué ritmo (1/s) se acerca y se aleja. */
+const CAM_HOLD = 0.1;
+const CAM_IN = 11;
+const CAM_OUT = 3;
+/** Lo más que se acerca, y cuánto (s) se aguanta ahí sin ver a quien sube antes de ponerse aún más cerca. */
+export const CAM_NEAR = 0.45;
+const CAM_LOST = 0.35;
+let hidden = 0;
+let lost = 0;
+/**
+ * La distancia de la cámara en una torre (0–1, como `cameraReach`): `now`, la que lleva; `reach`, hasta
+ * dónde llega sin nada por medio. Subiendo se pasa junto a mil cosas: si la cámara se le echara encima a
+ * quien sube con cada una, daría un tirón por salto. Lo que tapa un instante no la mueve; lo que se queda,
+ * la acerca poco a poco y no del todo: entre dos chimeneas, la espalda de quien sube llenaba la pantalla,
+ * y desde dentro de lo que estorba se ve igual (las caras, por detrás, no se dibujan). Solo si aun así no
+ * se le ve (`covered`: hay algo entre los dos que no contiene la cámara), se acerca hasta donde haga falta.
+ */
+export function climbReach(now: number, reach: number, dt: number, covered: () => boolean): number {
+  if (reach >= CAM_NEAR) lost = 0;
+  else if (lost < CAM_LOST) {
+    lost = covered() ? lost + dt : 0;
+    reach = CAM_NEAR;
+  }
+  hidden = reach < now - 0.02 ? hidden + dt : Math.max(0, hidden - dt * 2);
+  if (reach >= now) return now + (reach - now) * Math.min(1, dt * CAM_OUT);
+  return hidden >= CAM_HOLD ? now + (reach - now) * Math.min(1, dt * CAM_IN) : now;
+}
+
 /** Desde qué caída (m) se cuenta, y desde cuál la cámara mira abajo (y a qué velocidad, m/s). */
 export const FALL_MIN = 6;
 const LOOK_DOWN_M = 9;

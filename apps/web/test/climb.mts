@@ -18,7 +18,7 @@ import { climbSeed } from "../../realtime/src/climbs";
 import { SEED_ASSETS } from "../../realtime/src/seed-assets";
 import { ComponentsStrict, EntityId, moverAt, moverRest, PLACE_ONLY_COMPONENTS, type MoverDef } from "@xenxo/protocol";
 import { world } from "../src/net/world-store";
-import { climbFrame, climbing, liftTo, stageAt, takeLift } from "../src/world/gadgets/climb";
+import { CAM_NEAR, climbFrame, climbing, climbReach, liftTo, stageAt, takeLift } from "../src/world/gadgets/climb";
 import { climbAt, climbsHere, gadgetClock, gadgetFx, gadgetsAfter, gadgetsBefore, resetGadgets, rideAlong } from "../src/world/gadgets/physics";
 import { zipLines } from "../src/world/gadgets/lines";
 import { createBody, placeBody, type Body } from "../src/world/locomotion";
@@ -251,6 +251,32 @@ console.log("Cada escenario, más difícil:");
   check(mean[0]! < 1.2 && mean[1]! < 1.6, "los dos primeros los sube cualquiera (menos de dos caídas)");
   check(mean[2]! > Math.max(mean[0]!, mean[1]!) && mean[3]! > mean[2]! * 0.9, "el salón y los juguetes ya cuestan");
   check(mean[4]! > mean[3]! && mean[4]! > 3, "la azotea es para tryhards");
+}
+
+/* ------------------------------------------------------------------ */
+console.log("La cámara:");
+/* ------------------------------------------------------------------ */
+for (const hz of [24, 60, 144]) {
+  const run = (from: number, reach: number, secs: number, covered = false) => {
+    let r = from, step = 0;
+    for (let i = 0; i < secs * hz; i++) {
+      const was = r;
+      r = climbReach(r, reach, 1 / hz, () => covered);
+      step = Math.max(step, was - r);
+    }
+    return { r, step };
+  };
+  run(1, 1, 2);
+  const flash = run(1, 0.3, 0.08);
+  run(1, 1, 2);
+  const stay = run(1, 0.6, 0.6);
+  const back = run(stay.r, 1, 1.5);
+  const wall = run(1, 0.15, 1);
+  run(1, 1, 1);
+  const lost = run(1, 0.15, 1.2, true);
+  run(1, 1, 2);
+  check(flash.r === 1 && stay.r < 0.62 && stay.step < 0.33 && back.r > 0.97, `lo que pasa por medio un instante no la mueve; lo que se queda, la acerca (${stay.r.toFixed(2)}), y vuelve (${back.r.toFixed(2)}), a ${hz} Hz`);
+  check(Math.abs(wall.r - CAM_NEAR) < 0.02 && lost.r < 0.2, `entre dos paredes no se le echa encima (${wall.r.toFixed(2)}), salvo que no se vea a quien sube (${lost.r.toFixed(2)}), a ${hz} Hz`);
 }
 
 /* ------------------------------------------------------------------ */

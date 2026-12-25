@@ -410,7 +410,8 @@ def stage3(pl: Plan, a0: float) -> None:
     wallrun(pl, t, a, b, (6.0, 4.6, 0.2), "painting2", side="out")
     t.put("clock", 2.9, 109.9, 1.0, hint={"wall": 1})
     t.move("reloj1", "clock_wall", 10.5, 111.0, 1.7, {"kind": "spin", "period": 5, "turn": 1})
-    t.move("reloj2", "clock_wall", 10.5, 112.2, 1.8, {"kind": "spin", "period": 4.4, "turn": -1})
+    # (Con el palo corto: por debajo pasa quien sale del ventilador hacia la estantería.)
+    t.move("reloj2", "clock_wall", 10.5, 112.2, 1.8, {"kind": "spin", "period": 4.4, "turn": -1}, pole=0.5)
     t.put("alarm", 19.0, 113.4, 1.7, up=16.4, sound="bell")
 
 
@@ -663,7 +664,7 @@ def brackets(pl: Plan) -> None:
         x, y, z = m["p"]
         name, mv, n = m["model"], m.get("mover") or {}, m["stage"]
         if name in ("plate", "clock_wall", "dartboard"):
-            arm(n, x, z, y - 2.4)                                   # encima de un palo, como los malabaristas
+            arm(n, x, z, y - m.get("pole", POLE))                   # encima de un palo, como los malabaristas
         elif name in ("lamp", "ball"):
             arm(n, x, z, y + mv["length"] + 0.3)                    # colgado
         elif name == "swing_seat":
@@ -685,6 +686,7 @@ def brackets(pl: Plan) -> None:
         arm(4, x, z, pl.rail["y"] - 0.6, drop=4.2)
 
 
+POLE = 2.4       # el palo de lo que da vueltas encima de uno (si no se dice otra cosa, `pole`)
 FAN_ROD = 5.4    # el ventilador de techo cuelga de un tubo largo: por debajo del brazo se pasa de pie
 RAIL_ARMS = (150, 175, 200, 225, 250)
 
@@ -781,6 +783,14 @@ def headroom(pl: Plan) -> list[str]:
     out = []
     for i, leg in enumerate(pl.route):
         x, y, z = leg["p"]
+        q = pl.route[i + 1]["p"] if i + 1 < len(pl.route) else None
+        if leg["k"] == "wind" and q and q[1] < leg["top"] + 0.5:
+            # Del chorro se sale lanzado: de lo alto a lo siguiente, con dos metros más por encima.
+            for t in (0.0, 0.25, 0.5, 0.75):
+                room = above(x + (q[0] - x) * t, leg["top"], z + (q[2] - z) * t)
+                if room < 4.2:
+                    out.append(f"{i} saliendo de {leg.get('on', '')} hacia {pl.route[i + 1].get('on', '')}: hay {room:.1f} m por encima y hacen falta 4,2")
+                    break
         # Un salto (1,7 m) con el cuerpo de pie, o lo que suba lo que bota.
         need = leg["up"] ** 2 / 30 + 1.9 if leg.get("up") else 3.5
         room = above(x, y, z)

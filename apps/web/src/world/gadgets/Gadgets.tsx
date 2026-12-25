@@ -18,6 +18,8 @@ import { self } from "../self";
 import { climbing, type ClimbNote } from "./climb";
 import { AirNoise, bonk, bounceSound, crack, creak, stageSound, touchSound } from "./gadget-audio";
 import { linePoint, zipLines, type Line } from "./lines";
+import { addHandle, sweepHandles } from "./riders";
+import { ZIP_BAR } from "../parkour/ledge";
 import { gadgetFx, gadgetMs } from "./physics";
 
 /* ------------------------------------------------------------------ */
@@ -232,7 +234,7 @@ const handleGeo = (() => {
     new THREE.CylinderGeometry(0.07, 0.07, 0.05, 10).rotateZ(Math.PI / 2).translate(0, 0.07, 0.12),
     new THREE.CylinderGeometry(0.07, 0.07, 0.05, 10).rotateZ(Math.PI / 2).translate(0, 0.07, -0.12),
     new THREE.BoxGeometry(0.03, 0.16, 0.34).translate(0.045, 0.03, 0),
-    new THREE.CylinderGeometry(0.02, 0.02, 0.62, 8).rotateZ(Math.PI / 2).translate(0, -0.05, 0),
+    new THREE.CylinderGeometry(ZIP_BAR.r, ZIP_BAR.r, 0.62, 8).rotateZ(Math.PI / 2).translate(0, -ZIP_BAR.drop, 0),
   ];
   const pos: number[] = [], nor: number[] = [], idx: number[] = [];
   for (const g of parts) {
@@ -274,6 +276,18 @@ function Handle({ lines }: { lines: readonly Line[] }) {
     }
   });
   return <mesh ref={g} geometry={handleGeo} material={handleMat} position={[p.x, p.y, p.z]} rotation={[0, yaw, 0]} />;
+}
+
+/** Los de los demás: los que quepan a la vez (nadie espera a nadie), escondidos hasta que alguien va por un cable (riders.ts). */
+function RiderHandles() {
+  useFrame(sweepHandles);
+  return (
+    <>
+      {[0, 1, 2, 3].map((k) => (
+        <mesh key={k} ref={(o) => (o ? addHandle(o) : undefined)} geometry={handleGeo} material={handleMat} />
+      ))}
+    </>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -488,6 +502,7 @@ export function Gadgets() {
         <Cable key={l.id} line={l} />
       ))}
       {lines.length > 0 && <Handle lines={lines} />}
+      {lines.length > 0 && <RiderHandles />}
       {some && <Bursts night={night} />}
       {some && !g.inXR && <Rush geometry={geometry} light={light} />}
       {some && <Sounds />}
