@@ -774,10 +774,10 @@ def domino(detail: int):
     """Una ficha de dominó tumbada: el cinco y el cuatro."""
     t = TRASTOS["domino"]
     p = Part("trasto_domino")
-    ivory, ink, brass = mat("azulejo", "#f3ecd9"), mat("pintado", "#23262d"), mat("metal", "#d8b25a")
+    ivory, ink, brass = mat("cal", "#f3ecd9"), mat("pintado", "#23262d"), mat("metal", "#d8b25a")
     w, d, h = t.w / 2, t.d / 2, t.h / 2
     p.box((-w + 0.03, -d + 0.03, 0.02), (w - 0.03, d - 0.03, h), ivory)
-    p.box((-w, -d, -h), (w, d, 0.02), mat("azulejo", "#2b2f38"))
+    p.box((-w, -d, -h), (w, d, 0.02), mat("pintado", "#2b2f38"))
     z = h + 0.004
     p.poly([(-0.02, -d + 0.1, z), (0.02, -d + 0.1, z), (0.02, d - 0.1, z), (-0.02, d - 0.1, z)], ink)
     p.cylinder((0, 0, h), 0.055, 0.02, brass, segments=8, caps=(False, True))
