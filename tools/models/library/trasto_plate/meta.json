@@ -1,0 +1,15 @@
+{
+  "name": "trasto_plate",
+  "platform": "Poly Haven",
+  "source": "https://polyhaven.com/models",
+  "license": "CC0",
+  "what": "La Trastorre: plate, que se mueve",
+  "models": [
+    "carved_wooden_plate"
+  ],
+  "files": [
+    "model.glb",
+    "light.glb"
+  ],
+  "keep_origin": true
+}

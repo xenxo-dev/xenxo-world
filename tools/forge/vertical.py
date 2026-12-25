@@ -234,8 +234,8 @@ def _activities() -> dict:
 
 
 def lamps() -> list[dict]:
-    """Farolas del Patio: la misma lista con la que el servidor pone sus luces (light@1)."""
-    return _activities().get("lights", [])
+    """Farolas del Patio: la misma lista con la que el servidor pone sus luces (light@1); las de La Trastorre van en su modelo."""
+    return [lt for lt in _activities().get("lights", []) if not lt.get("trastorre")]
 
 
 def _exit(b: Block, kind: str) -> tuple[float, float, float, float]:
@@ -945,6 +945,10 @@ def colliders() -> list[list[float]]:
         w, h = b["size"]
         top = y + _board_top(b)
         a = math.radians(b["yaw"])
+        if b["yaw"] % 90:
+            # Girado de cualquier manera (los de La Trastorre): su caja, con su giro (séptimo valor).
+            out.append([round(x - math.sin(a) * 0.12, 3), round(top / 2, 3), round(z - math.cos(a) * 0.12, 3), round(w / 2 + 0.15, 3), round(top / 2, 3), 0.1, b["yaw"] % 360])
+            continue
         fx, fz = round(math.sin(a)), round(math.cos(a))
         cx, cz = x - fx * 0.12, z - fz * 0.12
         hw, hd = w / 2 + 0.15, 0.1

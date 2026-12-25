@@ -1,0 +1,33 @@
+{
+  "name": "trastos_e1",
+  "platform": "Poly Haven",
+  "source": "https://polyhaven.com/models",
+  "license": "CC0",
+  "what": "La Trastorre: lo quieto del escenario 1",
+  "models": [
+    "Barrel_01",
+    "WetFloorSign_01",
+    "cardboard_box_01",
+    "cement_bag",
+    "chinese_commode",
+    "garden_gnome",
+    "lifebuoy",
+    "metal_tool_chest",
+    "old_tyre",
+    "painted_wooden_bench",
+    "painted_wooden_cabinet",
+    "painted_wooden_cabinet_02",
+    "painted_wooden_nightstand",
+    "painted_wooden_table",
+    "throw_pillows_01",
+    "vintage_day_bed",
+    "vintage_suitcase",
+    "wooden_crate_02"
+  ],
+  "files": [
+    "model.glb",
+    "light.glb",
+    "far.glb"
+  ],
+  "keep_origin": true
+}

@@ -17,5 +17,10 @@ npm run forge                                    # forja + empaquetado
 - Al cambiar los modelos cambian sus hashes y, con ellos, la huella de la semilla: el servidor
   vuelve a sembrar la plaza solo.
 
+**La Trastorre** (Vertical) va en dos partes: `trastorre.py` es el plano (qué hay en cada metro, lo sólido, la ruta
+y lo que se siembra; no necesita Blender: `python3 trastorre.py`, con `-v` enseña la ruta) y `trastorre_forja.py`, los
+modelos de la grúa, los brazos, los carteles y lo que no viene de una biblioteca. Los trastos de verdad los prepara
+`tools/models/trastos/`.
+
 Los materiales se llaman `xenxo:<biblioteca>.<tinte>`: el cliente los viste con las texturas de
 `tools/materials/fetch.py` (Poly Haven, CC0). Ver `docs/PROTOCOL.md` §12 bis.

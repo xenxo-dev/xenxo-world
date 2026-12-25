@@ -59,7 +59,30 @@ export interface Body {
   stun: number;
   /** Altura del cuerpo (m): de pie BODY_HEIGHT; agachado o deslizándose, menos (world/parkour). */
   h: number;
+  /** El cuerpo de quien juega: le hace algo lo que bota y lo que sopla (`surface`); a la gente de decorado, no. */
+  own?: boolean;
+  /** Cuánto manda en el aire (1/s) y sus márgenes para saltar (s), si no son los de siempre (la torre de Vertical). */
+  air?: number;
+  coyote?: number;
+  buffer?: number;
 }
+
+/**
+ * Lo que el lugar le hace al cuerpo de quien juega (world/gadgets/physics.ts): `land`, al tocar suelo a
+ * `v` m/s (o al pisarlo andando, 0): la velocidad con la que sale botado, o 0 si se queda. `wind`: el
+ * aire que sopla donde está (m/s), o null. Vacío donde no hay nada de eso.
+ */
+export const surface: {
+  land: ((b: Body, v: number, ground: number) => number) | null;
+  wind: ((b: Body) => { x: number; y: number; z: number } | null) | null;
+} = { land: null, wind: null };
+/** El viento de lado: cuánto arrastra en el suelo (parte de su velocidad), agachado, y cuánto empuja en el aire (1/s). */
+const WIND_GROUND = 0.45;
+const WIND_LOW = 0.1;
+const WIND_AIR = 1.5;
+/** Hacia arriba: lo que tarda en llevarse el cuerpo a su velocidad (1/s) y desde cuánto levanta del suelo (m/s). */
+const WIND_LIFT = 3;
+const WIND_OFF = 3;
 
 export function createBody(x: number, y: number, z: number): Body {
   return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: true, airTime: 0, jumpAge: Infinity, jumped: false, landed: 0, stun: 0, h: BODY_HEIGHT };
@@ -94,6 +117,17 @@ export function moveScale(x: number, y: number): number {
 
 const _p = { x: 0, z: 0 };
 
+/** Sale botado hacia arriba (`surface.land`): en el aire, y sin poder saltar otra vez hasta tocar suelo. */
+function spring(b: Body, up: number) {
+  b.vy = up;
+  b.grounded = false;
+  b.jumped = true;
+  b.jumpAge = Infinity;
+  b.airTime = Math.max(b.airTime, 0.2);
+  b.landed = 0;
+  b.stun = 0;
+}
+
 /** Opciones de un paso: `people` (chocar con la gente; los ciudadanos se empujan aparte) y el subpaso. */
 export interface StepOptions {
   people?: boolean;
@@ -123,12 +157,28 @@ function substep(b: Body, wantX: number, wantZ: number, h: number, min: number, 
     wantX *= 0.3;
     wantZ *= 0.3;
   }
+  const wind = b.own && surface.wind ? surface.wind(b) : null;
+  if (wind && wind.y > WIND_OFF && b.grounded) {
+    // Un chorro de aire hacia arriba: levanta los pies del suelo.
+    b.grounded = false;
+    b.jumped = true;
+    b.vy = Math.max(b.vy, 1.5);
+  }
+  if (wind && b.grounded) {
+    const g = b.h < 1.3 ? WIND_LOW : WIND_GROUND;
+    wantX += wind.x * g;
+    wantZ += wind.z * g;
+  }
   // Horizontal: acercarse a la velocidad pedida (más rápido al frenar; poco en el aire).
   const wanting = wantX * wantX + wantZ * wantZ > 1e-4;
-  const k = b.grounded ? (wanting ? ACCEL : BRAKE) : AIR;
+  const k = b.grounded ? (wanting ? ACCEL : BRAKE) : (b.air ?? AIR);
   const a = Math.min(1, k * h);
   b.vx += (wantX - b.vx) * a;
   b.vz += (wantZ - b.vz) * a;
+  if (wind && !b.grounded) {
+    b.vx += wind.x * WIND_AIR * h;
+    b.vz += wind.z * WIND_AIR * h;
+  }
 
   const px = b.x;
   const pz = b.z;
@@ -155,7 +205,7 @@ function substep(b: Body, wantX: number, wantZ: number, h: number, min: number, 
 
   // Salto: pedido hace poco y pisando suelo (o recién salido de un borde).
   b.jumpAge += h;
-  if (b.jumpAge <= JUMP_BUFFER && !b.jumped && (b.grounded || b.airTime <= COYOTE)) {
+  if (b.jumpAge <= (b.buffer ?? JUMP_BUFFER) && !b.jumped && (b.grounded || b.airTime <= (b.coyote ?? COYOTE))) {
     b.vy = JUMP_V;
     b.grounded = false;
     b.jumped = true;
@@ -169,6 +219,8 @@ function substep(b: Body, wantX: number, wantZ: number, h: number, min: number, 
       // Pegado al suelo: sube escalones y baja escaleras.
       b.y = ground;
       b.vy = 0;
+      const up = b.own && surface.land ? surface.land(b, 0, ground) : 0;
+      if (up > 0) spring(b, up);
     } else {
       b.grounded = false; // se acabó el suelo: a caer
       b.vy = 0;
@@ -176,7 +228,8 @@ function substep(b: Body, wantX: number, wantZ: number, h: number, min: number, 
   }
   if (!b.grounded) {
     b.airTime += h;
-    b.vy = Math.max(-TERMINAL, b.vy - GRAVITY * h);
+    if (wind && wind.y > 0) b.vy += (wind.y - b.vy) * Math.min(1, WIND_LIFT * h);
+    else b.vy = Math.max(-TERMINAL, b.vy - GRAVITY * h);
     b.y += b.vy * h;
     if (b.vy > 0) {
       const ceil = ceilingHeight(b.x, b.z, BODY_RADIUS * 0.75, b.y + b.h - b.vy * h - 0.01);
@@ -186,11 +239,17 @@ function substep(b: Body, wantX: number, wantZ: number, h: number, min: number, 
       }
     }
     if (b.vy <= 0 && b.y <= ground) {
-      b.landed = -b.vy;
-      if (-b.vy > HARD_LANDING) b.stun = Math.min(0.45, 0.15 + (-b.vy - HARD_LANDING) * 0.04);
-      b.y = ground;
-      b.vy = 0;
-      b.grounded = true;
+      const up = b.own && surface.land ? surface.land(b, -b.vy, ground) : 0;
+      if (up > 0) {
+        b.y = ground;
+        spring(b, up);
+      } else {
+        b.landed = -b.vy;
+        if (-b.vy > HARD_LANDING) b.stun = Math.min(0.45, 0.15 + (-b.vy - HARD_LANDING) * 0.04);
+        b.y = ground;
+        b.vy = 0;
+        b.grounded = true;
+      }
     }
   }
   if (b.grounded) {

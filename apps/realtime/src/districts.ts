@@ -8,6 +8,7 @@ import legacyV2 from "./districts-v2-parcels.json";
 import cities from "./district-cities.json";
 import activities from "./district-activities.json";
 import lives from "./district-interiors.json";
+import { climbSeed, climbsOf } from "./climbs";
 
 /** Actividades del sistema de un distrito (district-activities.json). */
 interface DistrictActivities {
@@ -15,7 +16,7 @@ interface DistrictActivities {
   tiles?: { id: string; p: V3; cols: number; rows: number; size: number }[];
   /** Juegos de pillar (tag@1, §9 decies): el corro y su zona. Su cartel y su marcador van en `labels` y `boards`. */
   games?: { id: string; mode: "tag" | "infection"; p: V3; radius: number; area: { c?: V3; r: number }; seconds: number }[];
-  boards?: { kind: "race" | "hunt" | "points" | "builds"; id: string; period?: "all" | "week" | "day"; p: V3; yaw: number; size: [number, number]; title?: { es: string; en: string }; title_y?: number; title_size?: number }[];
+  boards?: { kind: "race" | "hunt" | "points" | "builds" | "height"; id: string; period?: "all" | "week" | "day"; p: V3; yaw: number; size: [number, number]; title?: { es: string; en: string }; title_y?: number; title_size?: number }[];
   /** `mesh_collider`: se choca con la forma del modelo (collider@1.from_mesh; `half` es la caja de reserva). */
   props?: { piece: string; p: V3; yaw: number; half: V3; mesh_collider?: boolean }[];
   labels?: { text: { es: string; en: string }; p: V3; yaw: number; size: number; flat?: boolean; style?: string; width?: number; max_distance?: number }[];
@@ -277,7 +278,7 @@ export function districtSeed(d: District, toNexo: { p: V3; yaw: number }): Seede
   }
   for (const b of acts?.boards ?? []) {
     // Un marcador por actividad y periodo (el de siempre conserva el id de antes).
-    const bid = `${d.id}_board_${b.id}${b.period && b.period !== "all" && !(b.kind === "points" && b.period === "day") ? `_${b.period}` : ""}`;
+    const bid = `${d.id}_board_${b.id}${b.kind === "height" ? "_height" : ""}${b.period && b.period !== "all" && !(b.kind === "points" && b.period === "day") ? `_${b.period}` : ""}`;
     out.push({
       id: bid,
       components: {
@@ -379,6 +380,9 @@ export function districtSeed(d: District, toNexo: { p: V3; yaw: number }): Seede
       } as Components,
     }),
   );
+
+  /* --- Las torres que se suben (climb@1): La Trastorre de Vertical --- */
+  for (const c of climbsOf(d.id)) out.push(...climbSeed(d.id, c, lodsOf));
 
   /* --- Nombre del distrito en luz, en el suelo de la avenida del sur, al llegar --- */
   label(`${d.id}_floor_name`, [32, 0.03, 140], FLAT, d.name.en.toLowerCase(), { es: d.name.es.toLowerCase(), en: d.name.en.toLowerCase(), ...(d.name.pt ? { pt: d.name.pt.toLowerCase() } : {}) }, 1.5);

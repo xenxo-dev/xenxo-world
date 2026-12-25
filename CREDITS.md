@@ -23,6 +23,11 @@ La excepción son las texturas generadas con IA (abajo), que tienen su propia no
 - **Armas de Distrito Cero y el cofre del botín** (`tools/models/library/weapon_*`, `loot_crate*` y las fichas de
   `apps/web/public/armas/`): [Blaster Kit](https://kenney.nl/assets/blaster-kit) de Kenney (CC0), descargado el
   03-11-2026 y preparado con `tools/models/library/blasters.mjs`.
+- **Los trastos gigantes de La Trastorre** (`tools/models/library/trastos_*` y `trasto_*`): unos sesenta modelos de
+  [Poly Haven](https://polyhaven.com/models) (CC0), descargados el 25-12-2026; cuáles, en
+  `tools/models/trastos/catalog.mjs` y en el `meta.json` de cada uno. **Modificados**: simplificados, a otro tamaño, juntos en
+  un atlas por escenario y con las letras y los logotipos tapados. Los cuadros y la valla
+  (`tools/models/trastos/arte/`) y lo forjado (el tren, el tostador, el lápiz, los cubos…) son propios.
 - **Coche para conducir** (`tools/models/library/vehicle_car*`): «Car Concept», de los modelos de
   muestra de glTF de Khronos ([KhronosGroup/glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept)),
   © The Khronos Group, con licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); hecho a

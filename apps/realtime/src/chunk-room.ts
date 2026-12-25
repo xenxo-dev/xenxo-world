@@ -20,6 +20,8 @@ import {
   CollectibleV1,
   ScoreboardV1,
   TilesV1,
+  ClimbV1,
+  PLACE_ONLY_COMPONENTS,
   TagV1,
   ComponentsStrict,
   ENTITY_SCHEMA,
@@ -70,7 +72,7 @@ import { isCommunityChunk, type CommunityMeta } from "./community";
 import type { PlaceFlags } from "./ops";
 import { fitsZone, localBox, worldBox, type Zone } from "./zone";
 import { assetKey } from "./assets";
-import { ACTIVITY_SCHEMA, activityKey, ARRIVALS_FREE, ARRIVALS_WINDOW_MS, isoWeek, JUMP_COOLDOWN_MS, weekStart, minRaceMs, MOVE_BURST, FOOT_BURST, near, POSE_MAX_AGE_MS, RACE_TIMEOUT_MS, SCORES_LIMIT, stepMove, unitQuat, MAX_SPEED, type Move, type RaceRun } from "./activities";
+import { ACTIVITY_SCHEMA, activityKey, ARRIVALS_FREE, ARRIVALS_WINDOW_MS, isoWeek, JUMP_COOLDOWN_MS, weekStart, minRaceMs, MOVE_BURST, FOOT_BURST, near, POSE_MAX_AGE_MS, RACE_TIMEOUT_MS, SCORES_LIMIT, stepMove, unitQuat, MAX_SPEED, climbDue, EYE_M, newClimbRun, stepClimb, type ClimbRun, type ClimbSpot, type Move, type RaceRun } from "./activities";
 import { SEED_ASSETS } from "./seed-assets";
 import { figureFor, pointsDay, TILES_IDLE_MS, TILES_PAUSE_MS, TILES_SCHEMA, TILES_START_MS, tileAt, tilesRoundMs, type TileBoard, type TileGame } from "./tiles";
 import { isAvatarPreset } from "./avatar-presets-check";
@@ -359,6 +361,9 @@ export class ChunkRoom extends DurableObject<Env> {
   private tagTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private tagDwell = new Map<string, { lobby: string; since: number }>();
   private tagAt = new Map<string, number>();
+  /** Las torres que se suben (climb@1) del lugar, releídas al cambiar las entidades, y cómo va cada sesión (activities.ts). */
+  private climbsCache: { epoch: number; at: number; list: ClimbSpot[] } | null = null;
+  private climbRuns = new Map<string, ClimbRun>();
   private tickTimer: ReturnType<typeof setTimeout> | null = null;
   /** Gente (people.ts): última reacción, propuestas en pareja, golpes y caídas de cada sesión. */
   private reactAt = new Map<string, number>();
@@ -743,6 +748,7 @@ export class ChunkRoom extends DurableObject<Env> {
         if (!jump) this.tilesPose(att, head.p);
         if (this.rounds.length) this.sweepRounds(now);
         if (!jump) this.tagPose(att, head.p, now, !!vehicle);
+        this.climbPose(att, head.p, jump, now);
         if (this.tagTimers.size) this.sweepTag(now);
         // Quien lleva a los ciudadanos ha dejado de mandar su estado (pestaña dormida, conexión mala): otro.
         // Y si no los lleva nadie, quien sepa y se mueva.
@@ -829,6 +835,7 @@ export class ChunkRoom extends DurableObject<Env> {
     this.paintsHere.delete(att.session_id);
     if (this.rounds.length) this.leaveRounds(att.session_id, Date.now());
     if (this.tagGames.size) this.leaveTag(att.session_id, Date.now());
+    this.climbLeave(att, Date.now());
     this.tagDwell.delete(att.session_id);
     this.tagAt.delete(att.session_id);
     this.activityLog.delete(att.session_id);
@@ -1196,6 +1203,11 @@ export class ChunkRoom extends DurableObject<Env> {
     budget: "chunk" | "sandbox" | "stand" = "chunk",
   ) {
     const owner = zone?.owner ?? actor;
+    // Lo que mueve, bota o empuja a la gente (§9 undecies) lo pone solo el lugar.
+    if (!isAdmin && mu.op !== "DESPAWN") {
+      const physics = PLACE_ONLY_COMPONENTS.filter((k) => mu.components[k] !== undefined && mu.components[k] !== null);
+      if (physics.length) throw new MutationError("forbidden", "esos componentes solo los pone el lugar (lo que mueve o empuja a la gente)", { components: physics });
+    }
     if (mu.op === "SPAWN") {
       const components = this.validateComponents(mu.components);
       const entity_id = mu.entity_id ?? randomId("e_");
@@ -2405,6 +2417,65 @@ export class ChunkRoom extends DurableObject<Env> {
   }
 
   /* ---------------------------------------------------------------- */
+  /* Torres que se suben (climb@1, §9 undecies): el marcador de altura    */
+  /* ---------------------------------------------------------------- */
+
+  /** Las torres del lugar (como los corros: se releen al cambiar las entidades, y como mucho cada 2 s). */
+  private climbSpots(): ClimbSpot[] {
+    const c = this.climbsCache, now = Date.now();
+    if (c && (c.epoch === this.entityEpoch || now - c.at < 2000)) return c.list;
+    const list: ClimbSpot[] = [];
+    for (const r of this.sql.exec<{ entity_id: string; owner: string; data: string }>("SELECT entity_id, owner, data FROM entities").toArray()) {
+      if (!r.data.includes("climb@1")) continue;
+      const e = JSON.parse(r.data) as Entity;
+      const k = ClimbV1.safeParse(e.components["climb@1"]);
+      const p = (e.components["transform@1"] as { p?: number[] } | undefined)?.p;
+      if (k.success && p && p.length >= 3) list.push({ entity_id: r.entity_id, owner: r.owner, id: k.data.id, p: [p[0]!, p[1]!, p[2]!], radius: k.data.radius, height: k.data.height });
+    }
+    this.climbsCache = { epoch: this.entityEpoch, at: now, list };
+    return list;
+  }
+
+  /** La pose de una cuenta en una torre: hasta dónde llega desde el suelo sin saltos. A invitados no se les guarda nada. */
+  private climbPose(att: Attachment, p: readonly number[], jump: boolean, now: number) {
+    if (att.principal.kind !== "user") return;
+    const spots = this.climbSpots();
+    if (!spots.length) return;
+    const sid = att.session_id;
+    const at = spots.find((c) => Math.hypot(p[0]! - c.p[0], p[2]! - c.p[2]) <= c.radius + 2 && p[1]! > c.p[1] - 3);
+    let run = this.climbRuns.get(sid);
+    if (run && run.tower !== at?.entity_id) {
+      this.climbLeave(att, now);
+      run = undefined;
+    }
+    if (!at) return;
+    if (!run) this.climbRuns.set(sid, (run = newClimbRun(at.entity_id)));
+    const m = stepClimb(run, p[1]! - EYE_M - at.p[1], jump, now, at.height);
+    if (m !== null) this.climbSave(att, at, m, now);
+  }
+
+  /** Se va de la torre (o del lugar): lo que llevara sin apuntar. */
+  private climbLeave(att: Attachment, now: number) {
+    const run = this.climbRuns.get(att.session_id);
+    if (!run) return;
+    this.climbRuns.delete(att.session_id);
+    const at = this.climbSpots().find((c) => c.entity_id === run.tower);
+    const m = climbDue(run);
+    if (at && m !== null) this.climbSave(att, at, m, now);
+  }
+
+  /** Los metros, en los puntos del día (el mejor del día; el marcador `height` da el mejor de la semana). */
+  private climbSave(att: Attachment, c: ClimbSpot, m: number, now: number) {
+    this.scoreCache.clear();
+    this.sql.exec(
+      `INSERT INTO act_points (board_key, day, sub, name, player_no, points, ts) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (board_key, day, sub) DO UPDATE SET ts = CASE WHEN excluded.points > points THEN excluded.ts ELSE ts END,
+         points = MAX(points, excluded.points), name = excluded.name`,
+      activityKey(c.owner, c.id), pointsDay(now), att.principal.sub, att.principal.name ?? att.display_name, att.principal.no ?? null, m, now,
+    );
+  }
+
+  /* ---------------------------------------------------------------- */
   /* Juegos de pillar (tag@1, tag.ts): corros, rondas y toques           */
   /* ---------------------------------------------------------------- */
 
@@ -2573,7 +2644,7 @@ export class ChunkRoom extends DurableObject<Env> {
   }
 
   /** Las 10 primeras filas de un marcador (lo usan SCORES y la web). */
-  private scoreRows(owner: string, sb: { kind: "race" | "hunt" | "points" | "builds"; id: string; period?: "all" | "week" | "day" }) {
+  private scoreRows(owner: string, sb: { kind: "race" | "hunt" | "points" | "builds" | "height"; id: string; period?: "all" | "week" | "day" }) {
     type Row = { name: string; player_no: number | null; value: number; ts: number };
     const key = activityKey(owner, sb.id);
     const period = sb.period ?? (sb.kind === "points" ? "day" : "all");
@@ -2591,6 +2662,12 @@ export class ChunkRoom extends DurableObject<Env> {
                 ...(period === "week" ? [key, pointsDay(weekStart(now)), SCORES_LIMIT] : [key, SCORES_LIMIT]),
               )
               .toArray();
+    } else if (sb.kind === "height") {
+      // Lo más alto de cada cual (no la suma), y antes quien llegó antes.
+      const from = period === "all" ? "" : pointsDay(period === "week" ? weekStart(now) : now);
+      rows = this.sql
+        .exec<Row>("SELECT name, player_no, MAX(points) AS value, ts FROM act_points WHERE board_key = ? AND day >= ? GROUP BY sub ORDER BY value DESC, ts ASC LIMIT ?", key, from, SCORES_LIMIT)
+        .toArray();
     } else if (sb.kind === "race") {
       rows =
         period === "week"

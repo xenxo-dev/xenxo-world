@@ -104,6 +104,11 @@ export const MeshV1 = z.object({
     )
     .min(1)
     .max(4),
+  /**
+   * El último nivel es solo para verlo de lejos: a más de `near` m de la caja del modelo, ese; más cerca,
+   * el que toque de los demás (que no se piden hasta entonces). Quien no lo entienda sigue como siempre.
+   */
+  near: z.number().min(5).max(400).optional(),
 });
 
 export const ColliderV1 = z.object({
@@ -117,6 +122,31 @@ export const ColliderV1 = z.object({
    * volver a la caja si el modelo es demasiado denso para colisionar.
    */
   from_mesh: z.boolean().optional(),
+  /** Es un asiento aunque sea estrecho (una silla): quien se sienta cerca se pone en él, de cara a su +Z. */
+  seat: z.boolean().optional(),
+});
+
+/**
+ * Varias cajas sólidas de una vez, en los ejes de la entidad (un mueble con patas, una pieza irregular,
+ * unas aspas): `[x, y, z, medio ancho, medio alto, medio fondo, giro en grados]`, con el centro de cada
+ * caja respecto al `transform@1`. Con `mover@1`, se mueven con ella. Como `collider@1`, sin modelo ni
+ * zonas: solo cajas derechas.
+ */
+export const CollidersV1 = z.object({
+  boxes: z
+    .array(
+      z.tuple([
+        z.number().min(-200).max(200),
+        z.number().min(-200).max(260),
+        z.number().min(-200).max(200),
+        z.number().min(0.01).max(100),
+        z.number().min(0.01).max(130),
+        z.number().min(0.01).max(100),
+        z.number().min(-360).max(360),
+      ]),
+    )
+    .min(1)
+    .max(128),
 });
 
 export const LabelV1 = z.object({
@@ -328,10 +358,105 @@ export const BoostV1 = z.object({
   radius: z.number().min(0.5).max(5).default(1.8),
 });
 
+/*
+ * Lo que se mueve, bota o empuja (§9 undecies). Lo lleva cada cliente sobre su propio personaje y sale
+ * todo de la hora del servidor (movers.ts): no viaja nada y todos lo ven igual. Al servidor no le toca
+ * más que lo de siempre: que nadie se mueva más deprisa de lo que se puede.
+ */
+
+/**
+ * Bota: quien cae en su zona (`half`: media planta en X y Z, en ejes de la entidad, a la altura de lo
+ * que se pisa ahí) sale hacia arriba a `up` m/s, o con la parte `keep` de la velocidad que traía si es
+ * más (un colchón: `up` 0 y `keep` 0,5). `push` añade un empujón horizontal (m/s, en ejes del lugar).
+ */
+export const BounceV1 = z.object({
+  up: z.number().min(0).max(18).default(9),
+  keep: z.number().min(0).max(0.8).default(0),
+  half: z.tuple([z.number().min(0.2).max(20), z.number().min(0.2).max(20)]).default([1, 1]),
+  push: z.tuple([z.number().min(-12).max(12), z.number().min(-12).max(12)]).optional(),
+  /** A qué suena: un muelle, algo blando, una chapa, un juguete, un timbre o un golpe de gas. */
+  sound: z.enum(["spring", "soft", "hot", "squeak", "bell", "toaster", "rocket"]).optional(),
+});
+
+/**
+ * Aire que empuja dentro de una caja (`half`, en ejes de la entidad): `v` es su velocidad (m/s, en ejes
+ * del lugar). Hacia arriba, levanta a quien entra; de lado, lo arrastra (agachado o colgado, casi
+ * nada). Con `gust`, a rachas: cada `every` s sopla `on` s.
+ */
+export const WindV1 = z.object({
+  half: Vec3,
+  v: Vec3,
+  gust: z.object({ every: z.number().min(2).max(300), on: z.number().min(0.5).max(60), phase: z.number().min(0).max(1).default(0) }).optional(),
+  /** Cómo se ve: aire (rayas finas), vapor o una racha de lado. */
+  look: z.enum(["air", "steam", "gust"]).optional(),
+});
+
+/**
+ * La entidad se mueve sola (lo que se dibuja y, si tiene, su `collider@1`, que lleva encima a quien lo
+ * pisa): `line`, de su sitio a `to` y vuelta; `spin`, da vueltas alrededor de `around` (o de sí misma);
+ * `swing`, se balancea colgada de un punto `length` m por encima (con `hit`, el bulto del extremo, de
+ * ese radio, empuja a quien pilla). Las cuentas, en movers.ts.
+ */
+export const MoverV1 = z.object({
+  kind: z.enum(["line", "spin", "swing"]),
+  period: z.number().min(1).max(300),
+  phase: z.number().min(0).max(1).default(0),
+  to: Vec3.optional(),
+  hold: z.number().min(0).max(0.45).optional(),
+  around: Vec3.optional(),
+  turn: z.union([z.literal(1), z.literal(-1)]).optional(),
+  length: z.number().min(0.5).max(40).optional(),
+  angle: z.number().min(1).max(85).optional(),
+  hit: z.number().min(0.1).max(4).optional(),
+});
+
+/** Tirolina: un cable de la entidad a `to` (m desde su sitio, en ejes del lugar); se coge saltando hacia él y se baja a `speed` m/s. */
+export const ZiplineV1 = z.object({
+  to: Vec3,
+  speed: z.number().min(3).max(13).default(10),
+});
+
+/** Aguanta poco: a los `after` s de pisarla se cae (para quien la pisa) y vuelve a los `back` s. */
+export const CrumbleV1 = z.object({
+  after: z.number().min(0.2).max(5).default(0.7),
+  back: z.number().min(1).max(60).default(4),
+});
+
+/** Lo difícil que es un tramo de una subida. */
+export const CLIMB_GRADES = ["easy", "medium", "hard", "expert"] as const;
+
+/**
+ * Una torre que se sube (§9 undecies): el cilindro de `radius` m alrededor de la entidad, desde su
+ * altura (el metro 0) hasta `height` m. Sus tramos (`stages`, de abajo arriba) empiezan en su metro
+ * `y`; `at` es dónde se aparece al volver a él (y `yaw`, hacia dónde se mira, en grados). El servidor
+ * lleva los metros de cada cuenta con sus poses, para el marcador `height`: solo cuenta lo subido desde
+ * abajo sin saltos.
+ */
+export const ClimbV1 = z.object({
+  id: ActivityId,
+  radius: z.number().min(3).max(40).default(14),
+  height: z.number().min(5).max(250),
+  stages: z
+    .array(
+      z.object({
+        y: z.number().min(0).max(250),
+        grade: z.enum(CLIMB_GRADES).default("easy"),
+        name: ActivityNote,
+        at: Vec3.optional(),
+        yaw: z.number().min(-360).max(360).optional(),
+      }),
+    )
+    .min(1)
+    .max(12),
+});
+
 /** Marcador de una carrera o una búsqueda de este lugar (y del mismo dueño). El cliente pide SCORES. */
 export const ScoreboardV1 = z.object({
-  /** `points`: puntos (el tablero de baldosas); `builds`: lo que construyen los agentes en las parcelas. */
-  kind: z.enum(["race", "hunt", "points", "builds"]),
+  /**
+   * `points`: puntos (el tablero de baldosas); `builds`: lo que construyen los agentes en las parcelas;
+   * `height`: lo más alto que se ha subido una torre (`climb@1`), en metros.
+   */
+  kind: z.enum(["race", "hunt", "points", "builds", "height"]),
   /**
    * De cuándo: `all` (de siempre; por defecto en carreras y búsquedas), `week` (semana ISO, UTC)
    * o `day` (hoy, UTC; por defecto en los puntos).
@@ -366,6 +491,13 @@ export const COMPONENTS = {
   "boost@1": BoostV1,
   "tiles@1": TilesV1,
   "tag@1": TagV1,
+  "colliders@1": CollidersV1,
+  "bounce@1": BounceV1,
+  "wind@1": WindV1,
+  "mover@1": MoverV1,
+  "zipline@1": ZiplineV1,
+  "crumble@1": CrumbleV1,
+  "climb@1": ClimbV1,
   "behavior@1": BehaviorV1,
 } as const;
 
@@ -385,6 +517,13 @@ export const ACCEPTED_IN_V0: readonly ComponentKey[] = [
   "boost@1",
   "tiles@1",
   "tag@1",
+  "colliders@1",
+  "bounce@1",
+  "wind@1",
+  "mover@1",
+  "zipline@1",
+  "crumble@1",
+  "climb@1",
 ];
 
 /**
@@ -407,6 +546,13 @@ export const ComponentsStrict = z
     "boost@1": BoostV1.optional(),
     "tiles@1": TilesV1.optional(),
     "tag@1": TagV1.optional(),
+    "colliders@1": CollidersV1.optional(),
+    "bounce@1": BounceV1.optional(),
+    "wind@1": WindV1.optional(),
+    "mover@1": MoverV1.optional(),
+    "zipline@1": ZiplineV1.optional(),
+    "crumble@1": CrumbleV1.optional(),
+    "climb@1": ClimbV1.optional(),
     "behavior@1": BehaviorV1.optional(),
   })
   .strict();
@@ -523,9 +669,17 @@ export const EMOTES = [
   // Parkour (§9 octies bis, solo donde WELCOME.parkour): lo que se está haciendo, mientras dura.
   "pk_vault", "pk_mantle", "pk_hang", "pk_shimmy_l", "pk_shimmy_r", "pk_climb", "pk_wallrun_l", "pk_wallrun_r",
   "pk_wallup", "pk_walljump", "pk_slide", "pk_slideup", "pk_crouch", "pk_roll", "pk_land", "pk_balance",
+  // Colgado de una tirolina (`zipline@1`).
+  "pk_zip",
   // Caídas de verdad del parkour: aterrizar de muy alto sin rodar y estrellarse corriendo (luego, hit_down y get_up).
   "pk_fall", "pk_crash",
 ] as const;
+
+/**
+ * Lo que mueve, bota o empuja a la gente (§9 undecies) lo pone solo el lugar: el sistema y la
+ * administración. En una parcela o en la zona de pruebas el servidor lo rechaza (`forbidden`).
+ */
+export const PLACE_ONLY_COMPONENTS = ["colliders@1", "bounce@1", "wind@1", "mover@1", "zipline@1", "crumble@1", "climb@1"] as const;
 
 /**
  * Vehículos de los distritos. `vehicle` dice en qué va la persona si no va a pie ("car": va dentro
@@ -1081,7 +1235,7 @@ export const ScoresMsg = envelope(
   "SCORES",
   z.object({
     entity_id: EntityId,
-    kind: z.enum(["race", "hunt", "points", "builds"]),
+    kind: z.enum(["race", "hunt", "points", "builds", "height"]),
     period: z.enum(["all", "week", "day"]).optional(),
     rows: z.array(z.object({ name: z.string(), player_no: z.number().int().min(0).optional(), value: z.number(), ts: z.number() })),
   }),
@@ -1356,3 +1510,4 @@ export * from "./district-kit";
 export * from "./ghost";
 export * from "./weapons";
 export * from "./lowpoly";
+export * from "./movers";

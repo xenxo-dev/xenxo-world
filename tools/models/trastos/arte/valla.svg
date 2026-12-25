@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 856" width="1400" height="856">
+  <defs>
+    <linearGradient id="f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff3d81"/><stop offset=".55" stop-color="#ff7a45"/><stop offset="1" stop-color="#ffc83d"/></linearGradient>
+    <filter id="g" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".9 .02" numOctaves="3" seed="4"/><feColorMatrix values="0 0 0 0 .35  0 0 0 0 .16  0 0 0 0 .1  0 0 0 1.1 -.5"/></filter>
+  </defs>
+  <rect width="1400" height="856" fill="url(#f)"/>
+  <g stroke="#fff" stroke-opacity=".16" stroke-width="46"><path d="M-60 520 300 160M40 860 760 140M360 900 1120 140M760 900 1460 200M1120 900 1500 520"/></g>
+  <g fill="none" stroke="#fffaf0" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"><path d="M170 620 330 420 490 620M170 440 330 240 490 440M540 620 700 420 860 620M540 440 700 240 860 440M910 620 1070 420 1230 620M910 440 1070 240 1230 440"/></g>
+  <g stroke="#7a2b1a" stroke-opacity=".25" stroke-width="4"><path d="M467 0v856M933 0v856"/></g>
+  <rect width="1400" height="856" filter="url(#g)" opacity=".5"/>
+</svg>

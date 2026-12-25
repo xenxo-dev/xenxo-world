@@ -11,7 +11,7 @@ import { AvatarBody, ChatBubble } from "./Avatars";
 import { createMotion, smoothSpeed, type Motion } from "./motion";
 import { cameraReach, findSeat, groundHeight } from "./collision";
 import { boost, poseFlush } from "../net/activity-store";
-import { STEP_UP, createBody, moveScale, placeBody, requestJump, stepBody } from "./locomotion";
+import { STEP_UP, createBody, moveScale, placeBody, requestJump, stepBody, type Body } from "./locomotion";
 import { TurnLean } from "./leap";
 import { VRMenu } from "./xr/VRMenu";
 import { placeOrigin, vr, vrFollowGround, vrStick, VR_SNAP, VR_WALK } from "./xr/vr-move";
@@ -32,13 +32,16 @@ import { tagHold } from "../net/tag-store";
 import { fighterNear } from "../net/people";
 import { PoseSender, RACE_RANGE_M, SEND_EVERY_MS, SEND_TIGHT_MS, TIGHT_RANGE_M } from "../net/pose-send";
 import { CAPTURED_GESTURES, preloadParkour, UPPER_EMOTES } from "./animation";
-import { createParkour, parkourStep, resetParkour } from "./parkour/moves";
+import { createParkour, FLOW_SPEED, parkourStep, resetParkour, type Parkour, type ParkourInput } from "./parkour/moves";
 import { hangLift, ledgeHands } from "./parkour/ledge";
 import { gun, gunFrame, resetGun, SELF_GUN } from "./people/guns";
 import { HeldWeapon } from "./people/HeldWeapon";
 import { cineCamera } from "./cine/camera";
 import { chatSay, SAY_OVER, sayFromChat } from "./people/say-chat";
 import { ringHint } from "./people/ring";
+import { gadgetsAfter, gadgetsBefore, gadgetsHere, resetGadgets, ride } from "./gadgets/physics";
+import { climbFrame, climbView } from "./gadgets/climb";
+import { drawMoved } from "./gadgets/moved";
 import { cine } from "./cine/state";
 
 const WALK = 2.1; // m/s
@@ -131,6 +134,11 @@ function fovTo(cam: THREE.Camera, want: number, dt: number) {
   pc.fov += (want - pc.fov) * Math.min(1, dt * 3);
   if (Math.abs(pc.fov - want) < 0.02) pc.fov = want;
   pc.updateProjectionMatrix();
+}
+/** Solo en desarrollo: alguien que juega solo (test/climb-bot.ts → installPilot), para mirar o rodar una subida entera. */
+interface DevPilot {
+  before(b: Body, pk: Parkour, inp: ParkourInput, dt: number, look: { yaw: number; pitch: number }): void;
+  after(b: Body, pk: Parkour, dt: number): void;
 }
 const _pkIn = { wantX: 0, wantZ: 0, jump: false, crouch: false, crouchPressed: false, yaw: 0 };
 /** Lo del parkour (clips y física de las caídas) ya está pedido. */
@@ -307,6 +315,7 @@ export function Player({ active }: { active: boolean }) {
       bodyYaw.current = spawn.yaw;
       resetPeople(motion);
       resetParkour(pk, body);
+      resetGadgets();
       cancelSlide();
       resetGun(motion);
       if (inXR) {
@@ -400,7 +409,7 @@ export function Player({ active }: { active: boolean }) {
         if (mode === "drive") {
           chaseCamera(dt, cam, l, c3);
         } else {
-        fovTo(cam, FOV, dt);
+        fovTo(cam, FOV + (calm ? 0 : climbView.fov), dt);
         playerBulk.r = 0.3;
         _fwd.set(-Math.sin(l.yaw), 0, -Math.cos(l.yaw));
         playerLook.yaw = l.yaw;
@@ -410,7 +419,8 @@ export function Player({ active }: { active: boolean }) {
         // (`controls.autoRun`, que viene puesto). Mayús es lo contrario de lo que toque: con eso puesto,
         // andar (antes no hacía nada, y con teclado no había forma de andar); sin eso, correr.
         const fast = controls.autoRun && amount > 0.92;
-        let speed = fast !== input.run ? (world.parkour ? PK_RUN : RUN) : WALK;
+        // En una torre, sin pararse se va cogiendo ritmo (parkour/moves.ts → flow).
+        let speed = fast !== input.run ? (world.parkour ? PK_RUN + (pk.fluid ? FLOW_SPEED * pk.flow : 0) : RUN) : WALK;
         // Placa de impulso (boost@1): más rápido unos segundos, mientras te muevas.
         if (boost.until > performance.now()) speed = Math.max(speed, boost.speed);
         // En diagonal no se corre más (locomotion.ts → moveScale).
@@ -476,6 +486,9 @@ export function Player({ active }: { active: boolean }) {
         // espera quieto donde va a aparecer: si diera pasos, caería por donde aún no hay suelo (quien
         // llega a un sitio en alto acababa en la calle) o se saldría de lo caminable.
         if (free && !_pf.drawn && motion.emote !== "sit" && world.walkable) {
+          // Lo que se mueve, bota o sopla (§9 undecies): antes del paso, quien va encima va con ello.
+          const gadgets = gadgetsHere();
+          if (gadgets) gadgetsBefore(body, parkour ? pk : null, dt);
           if (parkour) {
             _pkIn.wantX = wantX;
             _pkIn.wantZ = wantZ;
@@ -483,8 +496,11 @@ export function Player({ active }: { active: boolean }) {
             _pkIn.crouch = input.crouch;
             _pkIn.crouchPressed = input.crouchPressed;
             _pkIn.yaw = bodyYaw.current;
-            if (input.jump) motion.emote = null;
+            const pilot = import.meta.env.DEV ? (globalThis as { __xenxoPilot?: DevPilot }).__xenxoPilot : undefined;
+            if (pilot) pilot.before(body, pk, _pkIn, dt, l);
+            if (_pkIn.jump) motion.emote = null;
             parkourStep(pk, body, _pkIn, dt, world.walk[0], world.walk[1]);
+            if (pilot) pilot.after(body, pk, dt);
             // Una caída de verdad (de muy alto sin rodar, o contra una pared corriendo): la gente.
             if (pk.fall) {
               parkourFall(pk.fall, pk.fallX, pk.fallZ, pk.fallV);
@@ -492,7 +508,16 @@ export function Player({ active }: { active: boolean }) {
             }
           } else if (sliding()) slideStep(body, dt, world.walk[0], world.walk[1]);
           else stepBody(body, wantX, wantZ, dt, world.walk[0], world.walk[1]);
+          if (gadgets) {
+            gadgetsAfter(body, parkour ? pk : null);
+            bodyYaw.current += ride.dyaw;
+            // Lo que se dibuja (y la cámara) sube con lo que lo lleva, sin quedarse atrás.
+            visY.current += ride.dy;
+            cam3.current.y += ride.dy;
+          }
         }
+        // Las torres que se suben (climb@1): los metros, el escenario y lo que hace la cámara.
+        climbFrame(body, pk, dt);
         input.jump = false;
         input.crouchPressed = false;
         if (free && !_pf.lock) bumpNpcs(body, bodyYaw.current);
@@ -558,7 +583,7 @@ export function Player({ active }: { active: boolean }) {
           let emote = input.emote;
           if (emote === "sit") {
             // Sentarse en el banco más cercano; sin banco, en cuclillas.
-            const seat = findSeat(body.x, body.z);
+            const seat = findSeat(body.x, body.z, undefined, body.y);
             if (seat) {
               placeBody(body, seat.x, body.y, seat.z);
               bodyYaw.current = seat.yaw + Math.PI;
@@ -580,14 +605,18 @@ export function Player({ active }: { active: boolean }) {
         } else {
           // Cámara en tercera persona detrás del avatar, a la altura del hombro; se acerca si una
           // pared se interpone.
-          const dist = c3.dist;
+          // Cayendo de muy alto en una torre, la cámara se pone encima y mira abajo: se ve dónde se va a dar.
+          const down = calm ? 0 : climbView.fall;
+          const dist = c3.dist * (1 + 0.45 * down);
+          const pitch = l.pitch + (-1.2 - l.pitch) * down;
           _camTarget.set(body.x, 1.45 + c3.y, body.z);
           _camWant.set(
-            _camTarget.x + Math.sin(l.yaw) * dist * Math.cos(l.pitch),
-            _camTarget.y + 0.55 * Math.min(1, dist / CAM_DIST) - Math.sin(l.pitch) * dist,
-            _camTarget.z + Math.cos(l.yaw) * dist * Math.cos(l.pitch),
+            _camTarget.x + Math.sin(l.yaw) * dist * Math.cos(pitch),
+            _camTarget.y + 0.55 * Math.min(1, dist / CAM_DIST) * (1 - down) - Math.sin(pitch) * dist,
+            _camTarget.z + Math.cos(l.yaw) * dist * Math.cos(pitch),
           );
-          const reach = cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z, true);
+          // (Y no se le echa encima cada vez que pasa junto a algo.)
+          const reach = down > 0.3 ? 1 : cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z, true);
           // Acercarse al instante (no atravesar), alejarse con suavidad.
           camReach.current = reach < camReach.current ? reach : camReach.current + (reach - camReach.current) * Math.min(1, dt * 3);
           cam.position.lerpVectors(_camTarget, _camWant, camReach.current);
@@ -649,6 +678,9 @@ export function Player({ active }: { active: boolean }) {
         _headQ.setFromEuler(_euler.set(l.pitch, bodyYaw.current, 0));
       }
     }
+
+    // Lo que se mueve en el lugar (mover@1), donde está a la misma hora con la que se ha movido el cuerpo.
+    drawMoved();
 
     // Envío de pose: solo si hay cambio real, y un latido cada segundo. Detrás del panel no se envía.
     if ((!active && !inXR) || world.status !== "open" || !world.sessionId || world.solo) return;

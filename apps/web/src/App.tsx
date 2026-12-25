@@ -13,6 +13,7 @@ import { PortalCard, TravelToast } from "./hud/PortalCard";
 import { Unavailable } from "./hud/Unavailable";
 import { Capacity } from "./hud/Capacity";
 import { ActivityHud } from "./hud/ActivityHud";
+import { ClimbHud } from "./hud/ClimbHud";
 import { TagHud } from "./hud/TagHud";
 import { LootCard } from "./hud/WeaponHud";
 import { SandboxTools } from "./hud/SandboxTools";
@@ -281,6 +282,7 @@ export function App() {
             }}
           />
           <TagHud />
+          <ClimbHud touch={touch} />
           <LootCard />
           <SandboxTools />
           <GuideButton />

@@ -15,6 +15,7 @@
     "test:citizens": "tsx test/citizens.mts",
     "test:locomotion": "esbuild test/locomotion.mts --bundle --platform=node --format=esm --define:import.meta.env={} --log-level=warning --outfile=node_modules/.cache/xenxo/locomotion.mjs && node node_modules/.cache/xenxo/locomotion.mjs",
     "test:parkour": "esbuild test/parkour.mts --bundle --platform=node --format=esm --define:import.meta.env={} --log-level=warning --outfile=node_modules/.cache/xenxo/parkour.mjs && node node_modules/.cache/xenxo/parkour.mjs",
+    "test:climb": "esbuild test/climb.mts --bundle --platform=node --format=esm --define:import.meta.env={} --log-level=warning --outfile=node_modules/.cache/xenxo/climb.mjs && node node_modules/.cache/xenxo/climb.mjs",
     "test:springs": "tsx test/springs.mts",
     "test:hands": "tsx test/hands.mts",
     "test:gestures": "tsx test/gestures.mts",

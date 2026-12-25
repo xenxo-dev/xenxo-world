@@ -129,14 +129,17 @@ export function near(p: number[], q: number[], r: number): boolean {
   return dx * dx + dz * dz <= R * R && dy <= 4 + r;
 }
 
-/** Lo mínimo que puede durar una carrera: la suma de las rectas entre sus puntos, al máximo de velocidad. */
+/** Lo más deprisa que se puede subir de media (m/s): trepando, con camas elásticas y ventiladores, unos 2. */
+export const MAX_RISE = 6;
+
+/** Lo mínimo que puede durar una carrera: la suma de las rectas entre sus puntos, al máximo de velocidad (y subiendo, al de subir). */
 export function minRaceMs(points: number[][]): number {
-  let d = 0;
+  let s = 0;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
-    d += Math.hypot(b[0]! - a[0]!, b[2]! - a[2]!);
+    s += Math.max(Math.hypot(b[0]! - a[0]!, b[2]! - a[2]!) / MAX_SPEED, (b[1]! - a[1]!) / MAX_RISE);
   }
-  return Math.floor((d / MAX_SPEED) * 1000);
+  return Math.floor(s * 1000);
 }
 
 /** La carrera en curso de una sesión (se guarda en el adjunto del WebSocket: sobrevive a la hibernación). */
@@ -156,4 +159,91 @@ export function unitQuat(q: readonly number[]): [number, number, number, number]
   const n = Math.hypot(q[0]!, q[1]!, q[2]!, q[3]!);
   if (!(n > 1e-6) || !Number.isFinite(n)) return null;
   return [q[0]! / n, q[1]! / n, q[2]! / n, q[3]! / n];
+}
+
+/* ------------------------------------------------------------------ */
+/* Torres que se suben (climb@1, §9 undecies): hasta dónde ha llegado   */
+/* ------------------------------------------------------------------ */
+
+/** Una torre tal como la usa el servidor. */
+export interface ClimbSpot {
+  entity_id: string;
+  owner: string;
+  id: string;
+  p: [number, number, number];
+  radius: number;
+  height: number;
+}
+
+/** Cómo va subiendo una sesión (en memoria: lo que vale se apunta al caerse, al irse y de vez en cuando). */
+export interface ClimbRun {
+  tower: string;
+  /** Ha salido del suelo y sin saltos (el montacargas, un enlace): cuenta para el marcador. */
+  clean: boolean;
+  /** Cuándo dejó el suelo (ms), lo más alto que ha aguantado desde entonces y lo último apuntado (m). */
+  t0: number;
+  top: number;
+  saved: number;
+  savedAt: number;
+  /** Las últimas alturas (ms, m): cuenta la que se aguanta un momento, no lo más alto de un salto. */
+  last: { t: number; m: number }[];
+}
+
+export const newClimbRun = (tower: string): ClimbRun => ({ tower, clean: false, t0: 0, top: 0, saved: 0, savedAt: 0, last: [] });
+
+/** Los ojos, sobre los pies (la pose es la de la cabeza). */
+export const EYE_M = 1.6;
+/** Por debajo de esto (m) se está en el suelo: ahí empieza la cuenta. */
+const CLIMB_GROUND_M = 2;
+/** Cuánto hay que aguantar a una altura para que cuente (ms). */
+const CLIMB_HOLD_MS = 900;
+/** Lo que se puede llevar subido como mucho: unos metros de golpe y tantos por segundo. */
+const CLIMB_BURST_M = 18;
+/** Cuándo se apunta sin haberse caído: cada tanto tiempo (ms) si ha subido bastante (m). */
+const CLIMB_SAVE_MS = 20_000;
+const CLIMB_SAVE_M = 5;
+/** Y nunca más seguido que esto (ms), salvo arriba del todo. */
+const CLIMB_SAVE_GAP_MS = 3000;
+
+/** Una pose a `m` metros sobre el pie de la torre: cambia `r` y devuelve los metros que hay que apuntar (o null). */
+export function stepClimb(r: ClimbRun, m: number, jump: boolean, now: number, height: number): number | null {
+  if (jump) {
+    r.clean = false;
+    r.last.length = 0;
+  }
+  r.last.push({ t: now, m });
+  while (r.last.length > 1 && now - r.last[1]!.t >= CLIMB_HOLD_MS) r.last.shift();
+  if (m < CLIMB_GROUND_M) {
+    // En el suelo: lo que llevara se apunta y se empieza de cero.
+    const due = climbDue(r);
+    r.clean = true;
+    r.t0 = now;
+    r.top = 0;
+    if (due !== null || !r.savedAt) r.savedAt = now;
+    return due;
+  }
+  if (r.clean && now - r.last[0]!.t >= CLIMB_HOLD_MS) {
+    let held = Infinity;
+    for (const l of r.last) if (l.m < held) held = l.m;
+    held = Math.min(held, height);
+    if (held > CLIMB_BURST_M + (MAX_RISE * (now - r.t0)) / 1000) {
+      // Imposible: esta subida no cuenta (tampoco lo que llevara).
+      r.clean = false;
+      r.top = 0;
+    } else if (held > r.top) r.top = held;
+  }
+  const since = now - r.savedAt;
+  const done = r.top >= height - 1 && Math.floor(r.top + 0.05) > r.saved;
+  if (!done && (since < CLIMB_SAVE_GAP_MS || !(m < r.top - 6 || (since >= CLIMB_SAVE_MS && r.top >= r.saved + CLIMB_SAVE_M)))) return null;
+  const due = climbDue(r);
+  if (due !== null) r.savedAt = now;
+  return due;
+}
+
+/** Los metros enteros sin apuntar que lleva (y los da por apuntados), o null. */
+export function climbDue(r: ClimbRun): number | null {
+  const m = Math.floor(r.top + 0.05);
+  if (m < CLIMB_GROUND_M || m <= r.saved) return null;
+  r.saved = m;
+  return m;
 }

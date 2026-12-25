@@ -152,6 +152,9 @@ function pkShot(emote: string, p: number, t: number, speed: number): PkShot | nu
       // Al agarrarse, lo que traía el salto sigue en las piernas un momento; después, colgado.
       if (t < GRAB_S) return Object.assign(s, { clip: "pk_grab", time: t });
       return Object.assign(s, { clip: "pk_hang", time: t - GRAB_S, rate: 1 });
+    case "pk_zip":
+      // En la tirolina: colgado, con las piernas sueltas.
+      return Object.assign(s, { clip: "pk_hang", time: t, rate: 0.7 });
     case "pk_shimmy_l":
     case "pk_shimmy_r":
       return Object.assign(s, { clip: emote, time: t, rate: 1 });

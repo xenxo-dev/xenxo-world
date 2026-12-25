@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1012 740" width="1012" height="740">
+  <defs>
+    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a3a7e"/><stop offset=".34" stop-color="#d9576b"/><stop offset=".62" stop-color="#f3a45f"/><stop offset="1" stop-color="#ffe0a0"/></linearGradient>
+    <linearGradient id="m1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a4a74"/><stop offset="1" stop-color="#6a3566"/></linearGradient>
+    <linearGradient id="m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b2f63"/><stop offset="1" stop-color="#3a2150"/></linearGradient>
+    <radialGradient id="s"><stop offset="0" stop-color="#fffbe2"/><stop offset=".55" stop-color="#ffe9a8"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>
+    <filter id="g" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".7 .16" numOctaves="4" seed="7"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .4  0 0 0 0 .35  0 0 0 .9 -.32"/></filter>
+  </defs>
+  <rect width="1012" height="740" fill="url(#c)"/>
+  <circle cx="640" cy="360" r="210" fill="url(#s)"/>
+  <circle cx="640" cy="360" r="92" fill="#fff4cf"/>
+  <g fill="#ffcf9a" opacity=".55"><path d="M60 170c90-26 190-22 250 4-70 10-170 20-250-4z"/><path d="M700 120c70-20 170-18 230 6-70 12-160 14-230-6z"/><path d="M330 240c60-14 140-12 190 4-60 10-130 10-190-4z"/></g>
+  <path d="M0 470 120 390 230 450 360 340 520 460 660 400 800 470 910 410 1012 460V740H0z" fill="url(#m1)"/>
+  <path d="M0 570 170 480 330 560 520 500 720 590 880 520 1012 570V740H0z" fill="url(#m2)"/>
+  <!-- la torre de cajas en la loma -->
+  <g stroke="#2a1838" stroke-width="3">
+    <rect x="214" y="438" width="46" height="42" fill="#e3b27a"/><rect x="222" y="398" width="40" height="40" fill="#cf8f5c"/><rect x="212" y="362" width="44" height="36" fill="#f0c78f"/><rect x="224" y="326" width="34" height="36" fill="#d98a6a"/><rect x="216" y="296" width="36" height="30" fill="#ffd9a0"/>
+    <path d="M232 296v-26M232 270h34" fill="none" stroke-width="5"/>
+  </g>
+  <path d="M0 660c140-60 280-50 420-20 180 38 330 20 592-30v130H0z" fill="#241637"/>
+  <g fill="none" stroke="#3c2552" stroke-width="7" stroke-linecap="round"><path d="M60 700c40-40 60-60 62-92M122 660c16-10 30-14 48-14M880 700c-8-44-4-70 18-96M890 650c-18-10-34-12-50-8"/></g>
+  <rect width="1012" height="740" filter="url(#g)" opacity=".28"/>
+</svg>

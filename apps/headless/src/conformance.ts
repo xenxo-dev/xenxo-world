@@ -2034,6 +2034,91 @@ await scenario("localizar a alguien (LOCATE): dónde está alguien del mismo lug
   n.close();
 });
 
+await scenario("La Trastorre (Vertical): la torre del sistema con lo que se mueve, bota, sopla y se cae; el marcador de altura cuenta lo que se sube desde el suelo y aguantando (ni de un salto, ni a una velocidad imposible, ni lo más alto de un bote), da su insignia, y nadie más puede poner esas piezas", async () => {
+  const chunkId = "c_-1_1";
+  const name = `conf torre ${randomUUID().slice(0, 6)}`;
+  const api = new Api(baseUrl);
+  await api.register(name);
+  const u = await XenxoClient.connect({ baseUrl, chunkId, token: api.token });
+  const all = u.snapshot.entities;
+  const having = (k: string) => all.filter((e) => e.components[k] !== undefined);
+  const tower = having("climb@1")[0];
+  const spec = tower?.components["climb@1"] as { id: string; height: number; radius: number; stages: { y: number; grade: string; name: Record<string, string>; at?: number[] }[] } | undefined;
+  assert(tower && spec && tower.owner === "system" && spec.id === "trastorre" && spec.height === 200, "la torre, del sistema y de 200 m");
+  assert(spec.stages.length === 5 && spec.stages.every((x, i) => x.y === i * 40 && x.name.es && x.name.en && x.at?.length === 3), "cinco escenarios, con su nombre y dónde deja el montacargas");
+  for (const k of ["colliders@1", "bounce@1", "wind@1", "mover@1", "zipline@1", "crumble@1"]) {
+    const list = having(k);
+    assert(list.length > 0 && list.every((e) => e.owner === "system"), `${k}: los hay, y son del sistema`);
+  }
+  const board = all.find((e) => { const b = e.components["scoreboard@1"] as { kind?: string; id?: string; period?: string } | undefined; return b?.kind === "height" && b.id === "trastorre" && b.period === "week"; });
+  assert(board && all.some((e) => { const b = e.components["scoreboard@1"] as { kind?: string; id?: string } | undefined; return b?.kind === "race" && b.id === "trastorre"; }), "sus marcadores de la semana: altura y contrarreloj");
+  assert(board.entity_id !== all.find((e) => (e.components["scoreboard@1"] as { kind?: string; id?: string } | undefined)?.kind === "race" && (e.components["scoreboard@1"] as { id?: string }).id === "trastorre")?.entity_id, "cada uno con su id");
+
+  const [tx, , tz] = (tower.components["transform@1"] as { p: [number, number, number] }).p;
+  const x = tx + 8, z = tz;
+  let y = 0;
+  /** Subir (o bajar) por el mismo sitio, a `v` m/s, mandando poses. */
+  const go = async (to: number, v: number) => {
+    const n = Math.max(1, Math.ceil(Math.abs(to - y) / (v * 0.2)));
+    const from = y;
+    for (let i = 1; i <= n; i++) {
+      y = from + ((to - from) * i) / n;
+      u.pose([x, y + 1.6, z]);
+      await sleep(200);
+    }
+  };
+  const hold = async (ms: number) => {
+    for (let t = 0; t < ms; t += 250) {
+      u.pose([x, y + 1.6, z]);
+      await sleep(250);
+    }
+  };
+  const mine = async () => {
+    const r = await u.activity("SCORES_GET", board.entity_id);
+    assert(r.type === "SCORES" && r.payload.kind === "height" && r.payload.period === "week", `el marcador de altura (${JSON.stringify(r.payload)})`);
+    return r.payload.rows.find((q) => q.name === name)?.value ?? null;
+  };
+  await hold(500);
+  // A una velocidad imposible (30 m/s, sin ser un salto): no cuenta.
+  await go(60, 30);
+  await hold(1500);
+  await go(0, 25);
+  await hold(500);
+  assert((await mine()) === null, "a 30 m/s no se sube de verdad: no cuenta");
+  // Subiendo como se sube: a 5 m/s. Un bote al final (6 m más, sin quedarse) no suma.
+  await go(83, 5);
+  await hold(1500);
+  await go(89, 15);
+  await go(83, 15);
+  await go(0, 25);
+  await hold(500);
+  const first = await mine();
+  assert(first !== null && first >= 82 && first <= 84, `cuenta lo que ha aguantado: 83 m (${first})`);
+  // De un salto (el montacargas, un enlace) y subiendo desde ahí: no cuenta para el marcador.
+  y = 120;
+  await hold(1500);
+  await go(126, 5);
+  await hold(1500);
+  await go(0, 25);
+  await hold(500);
+  assert((await mine()) === first, "de un salto, no");
+  u.close();
+  const got = await api.call<{ new: { id: string }[] }>("POST", "/me/badges/check");
+  assert(got.ok && got.data.new.some((b) => b.id === "vertical_trastos"), `insignia «Entre trastos», por pasar de los 80 m (${JSON.stringify(got)})`);
+  const exp = await api.call<{ activities: { chunk: string; daily_points: { board_key: string; points: number }[] }[] }>("GET", "/me/export");
+  assert(exp.ok && exp.data.activities.some((a) => a.daily_points.some((d) => d.board_key === "system:trastorre" && d.points === first)), "y va en la exportación de sus datos");
+
+  // Lo que mueve o empuja a la gente lo pone solo el lugar.
+  if (!agentKey) return;
+  const agent = await XenxoClient.connect({ baseUrl, agentKey });
+  const base = { "transform@1": { p: [20, 1, 20], r: [0, 0, 0, 1], s: [1, 1, 1], parent: null }, "primitive@1": { shape: "box", size: [1, 1, 1], color: "#ffffff" } };
+  for (const extra of [{ "bounce@1": { up: 12, half: [1, 1] } }, { "wind@1": { half: [1, 4, 1], v: [0, 12, 0] } }, { "mover@1": { kind: "line", to: [4, 0, 0], period: 4 } }, { "colliders@1": { boxes: [[0, 0, 0, 1, 1, 1, 0]] } }]) {
+    const r = await agent.mutate({ op: "SPAWN", components: { ...base, ...extra } });
+    assert(r.type === "ERROR" && r.payload.code === "forbidden", `${Object.keys(extra)[0]}: rechazado a quien no es el lugar (${JSON.stringify(r.payload)})`);
+  }
+  agent.close();
+}, 90_000);
+
 await scenario("juegos de pillar: los corros del sistema (pilla-pilla en Vertical, infección en Cero); en uno de prueba, quedarse en el corro forma la ronda (pasar por encima no), empieza a la hora del servidor, quien la lleva espera, el toque cuenta solo de cerca y sin devolución, quien sale de la zona se queda fuera, a quien llega se le cuenta lo que hay en juego y gana quien menos la llevó, con su punto en el marcador", async () => {
   // Los del sistema, con su corro (tag@1) y su marcador de puntos de la semana.
   for (const [chunkId, id, mode] of [["c_-1_1", "pilla", "tag"], ["c_-1_-1", "infeccion", "infection"]] as const) {

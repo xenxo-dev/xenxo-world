@@ -19,6 +19,7 @@ import { world } from "../../net/world-store";
 import { PEOPLE_PATHS } from "../../hud/people-icons";
 import { mine, remoteFeet } from "./where";
 import { others } from "../collision";
+import { climbing } from "../gadgets/climb";
 import { self } from "../self";
 import { loadRagdolls, stepRagdolls } from "./ragdoll";
 import { prepareFights } from "./selfPeople";
@@ -235,7 +236,9 @@ export function PeopleFx() {
     stepRagdolls(dt);
     let n = 0;
     const now = world.serverNow();
-    if (!world.solo) {
+    // En una torre que se sube (§9 undecies) nadie estorba: en un libro de metro y medio, quien se para a
+    // mirar taparía el paso a los demás (o los tiraría).
+    if (!world.solo && !climbing.climb) {
       for (const [id, buf] of world.poseBuffers) {
         if (n >= others.max) break;
         const s = buf[buf.length - 1];

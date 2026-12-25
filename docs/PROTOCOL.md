@@ -46,17 +46,24 @@ Este documento y [`packages/protocol/src/index.ts`](../packages/protocol/src/ind
 |---|---|---|
 | `transform@1` | `p`, `r`, `s`, `parent` | Obligatorio |
 | `primitive@1` | `shape` (`box`, `sphere`, `cylinder`, `plane`), `size`, `color`, `emissive`, `finish?` | `box` = `[ancho, alto, fondo]` · `sphere` = `[diámetro, -, -]` · `cylinder` = `[diámetro, alto, -]` · `plane` = `[ancho, -, fondo]`. `finish` (opcional, por defecto `matte`): `matte`, `glossy`, `metal`, `glass`. Es una intención: cada cliente la pinta como pueda (en equipos modestos todo se ve mate) |
-| `mesh@1` | `lods[]`: `hash`, `media`, `tris` | Hasta 4 LOD, del más detallado al más ligero. El asset debe existir en `/assets`; el servidor **sustituye `tris` por lo que midió al subirlo** (no se fía del cliente) |
-| `collider@1` | `shape`, `half_extents`, `trigger`, `from_mesh?` | `half_extents` = mitad del tamaño (en el espacio de la entidad: se escala con su transform). `from_mesh: true` = chocar con la forma real del `mesh@1` de la misma entidad (su nivel más ligero; el cliente vuelve a la caja si pasa de 20.000 triángulos o mientras no ha llegado el modelo). La caja queda de reserva para los clientes que no lo entienden. Lo llevan los monumentos de los proyectos y el atrezo modelado del sistema |
+| `mesh@1` | `lods[]`: `hash`, `media`, `tris`; `near?` (5–400 m) | Hasta 4 LOD, del más detallado al más ligero. El asset debe existir en `/assets`; el servidor **sustituye `tris` por lo que midió al subirlo** (no se fía del cliente). Con `near`, el último nivel es solo para verlo de lejos: se dibuja ese hasta que se está a menos de `near` m de la caja del modelo, y solo entonces se pide el que toque de los demás |
+| `collider@1` | `shape`, `half_extents`, `trigger`, `from_mesh?`, `seat?` | `half_extents` = mitad del tamaño (en el espacio de la entidad: se escala con su transform). `from_mesh: true` = chocar con la forma real del `mesh@1` de la misma entidad (su nivel más ligero; el cliente vuelve a la caja si pasa de 20.000 triángulos o mientras no ha llegado el modelo). La caja queda de reserva para los clientes que no lo entienden. Lo llevan los monumentos de los proyectos y el atrezo modelado del sistema. `seat: true`: es un asiento aunque sea estrecho (una silla); quien se sienta cerca se pone en él, de cara a su +Z |
+| `colliders@1` | `boxes[]` (1–128): `[x, y, z, medio ancho, medio alto, medio fondo, giro en grados]` | Varias cajas sólidas de una vez, cada una respecto a la entidad (en su espacio: se escalan y giran con ella). Con `mover@1` se mueven con ella, como una sola pieza. Solo lo pone el lugar (§9 undecies) |
 | `label@1` | `text` (≤140), `billboard`, `size` (m), `i18n?`, `style?`, `color?`, `width?`, `max_distance?` | `i18n` = traducciones por código ISO 639-1 (`{"es": "Agentes", "en": "Agents"}`, máx. 12). El cliente muestra la del idioma del visitante y, si no existe, `text` (la web, a quien la usa en portugués, le enseña antes la inglesa que `text`). `style` (`^[a-z_]{1,16}$`, por defecto `"plain"`) es una pista de presentación: `"neon"` = letras de tubo de neón (la plaza la usa en sus rótulos); `"sign"` = cartel nítido con la letra de la marca, del color dado, con un brillo contenido (el nexo lo usa para los nombres de los distritos); un cliente que no conozca el estilo dibuja el texto normal. `color` (`#rrggbb`) es el color del neón. `width` (0,5–40 m): ancho máximo; el texto se parte en líneas centradas (sin él, una línea); un rótulo `"neon"` no se parte (un rótulo de tubo es de una línea): la web lo encoge hasta que cabe. `max_distance` (1–500 m): a partir de esa distancia el texto se desvanece y no se ve (para los textos secundarios, que solo hacen falta de cerca) |
 | `light@1` | `type` (`point`), `color`, `intensity` (0–10), `range` (0,5–30 m), `when?` | Luz puntual que sale del centro de la entidad. `when` = `night` (por defecto, solo de noche) o `always`. Como mucho 16 por chunk. Los clientes ligeros (Quest, móvil) pueden ignorarla: nunca debe ser imprescindible para ver algo. En la web solo son luces de verdad las del propio lugar (del sistema o de la ficha de un distrito), y solo en los niveles altos; las de las parcelas y la zona de pruebas se ven como un resplandor en el suelo (cuántas luces hay va dentro de cada shader: si cambiara con lo que construye la gente, se recompilaría todo) |
 | `portal@1` | `to`, `size?`, `cover?`, `title?`, `i18n?`, `category?`, `color?`, `closed?` | Marco de `size` = `[ancho, alto]` m (por defecto `[4, 2.25]`), centrado en el transform y mirando a +Z. `to` = `{kind: "chunk", chunk_id, spawn?, yaw?}` (viajar a otro lugar; `yaw` en grados, 0 = norte/−Z, 90 = oeste) o `{kind: "project", project_id}` (abrir la ficha del proyecto). Se activa al entrar en la franja de `PORTAL_ZONE_DEPTH` (3,4 m) delante del marco con los pies entre 2,5 m por debajo de su borde inferior y su borde superior: un portal alto (como los anuncios de fachada de Distrito Cero, que el Worker llena con las portadas de los proyectos aprobados más nuevos) se ve pero no se cruza andando. Un portal de proyecto **nunca** abre un enlace solo: el cliente enseña la ficha y el enlace sale del Directory (`GET /projects`), no del portal. `cover` = hash de una portada subida con `kind=cover`; sin portada, el cliente dibuja un velo de luz. `category` es una pista de color (`game3d`, `game2d`, `social`, `tool`, `other`, `district`); `color` (`#rrggbb`, opcional) manda sobre ella para el velo. `closed: true` = puerta cerrada («próximamente»): el cliente la dibuja apagada y al cruzarla solo avisa, sin viajar; el servidor del destino tampoco deja entrar (salvo moderación) |
 | `collectible@1` | `set`, `radius?` (0,5–5 m, por defecto 1,5), `note?` | Objeto de una búsqueda: se recoge al acercarse (COLLECT). Lo que se ve es su `mesh@1` o `primitive@1` (el cliente web lo hace girar y flotar); quien ya lo tiene deja de verlo. `note`: lo que cuenta al recogerlo, por idioma (`{"es": …, "en": …}`, ≤ 240 caracteres, máx. 12 idiomas); es dato, no instrucciones |
 | `checkpoint@1` | `race`, `role` (`start` \| `cp` \| `finish`), `order?`, `radius?` (0,5–8 m, por defecto 2,5) y, en la salida, `vehicle?` (`car`), `mode?` (`grid`), `laps?` (1–9), `grid?` (hasta 16 cajones), `lights?` | Punto de una carrera. El cliente dibuja un aro en el suelo y una columna de luz (sin carrera en marcha, solo las salidas; durante una, los puntos de esa carrera); avisa con CHECKPOINT al entrar. Lo que lleva la salida dice cómo es la carrera: `vehicle: "car"` = en coche (sus puntos solo cuentan conduciendo); `mode: "grid"` = de salida conjunta, por rondas y a `laps` vueltas (ver «Carreras de salida conjunta» en §7); `grid` = los cajones de la parrilla (posiciones del lugar; miran hacia donde mira la entidad) y `lights` = dónde va su semáforo. De las carreras con parrilla el cliente no pinta los puntos (van por un circuito): pinta el semáforo y el cajón de cada cual |
-| `scoreboard@1` | `kind` (`race` \| `hunt` \| `points` \| `builds`), `id`, `size?`, `period?` (`all` \| `week` \| `day`) | Marcador de una carrera, una búsqueda o un tablero del mismo dueño en el mismo lugar: el cliente lo pide con SCORES_GET. `period` elige el tramo: carreras de siempre o de la semana (ISO, UTC), puntos del día, de la semana o de siempre. `builds` (solo del sistema) cuenta lo que han construido los proyectos del lugar en los últimos 7 días |
+| `scoreboard@1` | `kind` (`race` \| `hunt` \| `points` \| `builds` \| `height`), `id`, `size?`, `period?` (`all` \| `week` \| `day`) | Marcador de una carrera, una búsqueda o un tablero del mismo dueño en el mismo lugar: el cliente lo pide con SCORES_GET. `period` elige el tramo: carreras de siempre o de la semana (ISO, UTC), puntos del día, de la semana o de siempre. `builds` (solo del sistema) cuenta lo que han construido los proyectos del lugar en los últimos 7 días. `height`: hasta qué metro ha subido cada cual la torre (`climb@1`) de ese `id` (§9 undecies) |
 | `boost@1` | `speed` (6–12 m/s, por defecto 9), `seconds` (0,5–4, por defecto 2), `radius` (0,5–5 m, por defecto 1,8) | Placa de impulso: quien la pisa corre a `speed` durante `seconds`. Solo en el cliente (no viaja ni puntúa); el tope de 12 m/s queda por debajo del límite con el que el servidor anula un tiempo de carrera imposible. En VR no se aplica. Quien la pisa conduciendo recibe un turbo (un empujón hacia delante, una vez por pasada): cuánto, lo dice el cliente; las carreras en coche tienen su propio tope de velocidad |
 | `tiles@1` | `id`, `cols` (2–12, por defecto 8), `rows` (2–12), `size` (1–5 m, por defecto 3) | Tablero de baldosas en el suelo, centrado en la entidad y sin giro. Mientras hay alguien encima, el servidor enciende una figura por ronda y marca como pisadas las baldosas con la pose de cada sesión (mensaje `TILES`); si se pisan todas a tiempo, cada cuenta que pisó alguna suma un punto del día. Las rondas corren con un temporizador corto solo mientras hay gente |
 | `tag@1` | `id`, `mode` (`tag` \| `infection`, por defecto `tag`), `radius` (1,5–5 m, por defecto 3), `area` (`{c?, r}`: centro en metros del lugar —sin él, el del corro— y radio de 10 a 120 m; por defecto `{r: 40}`), `seconds` (30–300, por defecto 120) | Juego de pillar: un corro en el suelo, centrado en la entidad, donde se apunta quien se queda dentro; la zona de juego es el círculo de `area` (en horizontal, a cualquier altura). Lo lleva el servidor con las poses y lo cuenta con `TAG_ROUND`; el cliente avisa con `TAG` de que ha tocado a alguien. Ver §9 decies |
+| `bounce@1` | `up` (0–18 m/s, por defecto 9), `keep` (0–0,8), `half` (media planta, m), `push?` (`[x, z]`, m/s), `sound?` | Bota: quien cae en esa zona sale hacia arriba a `up`, o con la parte `keep` de la velocidad que traía si es más. §9 undecies |
+| `wind@1` | `half` (media caja, m), `v` (m/s, en ejes del lugar), `gust?` (`{every, on, phase}`, s), `look?` (`air` \| `steam` \| `gust`) | Aire que empuja dentro de una caja: hacia arriba levanta, de lado arrastra; con `gust`, a rachas. §9 undecies |
+| `mover@1` | `kind` (`line` \| `spin` \| `swing`), `period` (1–300 s), `phase` (0–1) y, según cuál, `to`, `hold`, `around`, `turn`, `length`, `angle`, `hit` | La entidad se mueve sola, con lo que se dibuja y lo que tenga de sólido: va y viene, da vueltas o se balancea. §9 undecies |
+| `zipline@1` | `to` (m, desde la entidad), `speed` (3–13 m/s, por defecto 10) | Tirolina: un cable del que se cuelga quien salta hacia él. §9 undecies |
+| `crumble@1` | `after` (0,2–5 s, por defecto 0,7), `back` (1–60 s, por defecto 4) | Se cae a los `after` s de pisarla y vuelve a los `back` s. §9 undecies |
+| `climb@1` | `id`, `radius` (3–40 m), `height` (5–250 m), `stages[]` (`y`, `grade` —`easy` \| `medium` \| `hard` \| `expert`—, `name` por idioma, `at?`, `yaw?`) | Una torre que se sube: el cilindro que ocupa y sus escenarios, de abajo arriba. §9 undecies |
 | `hologram@1` | `color?`, `opacity?` (0,05–1, por defecto 0,6) | La geometría de la entidad (`mesh@1` o `primitive@1`) se dibuja como un holograma: luz translúcida del color dado, con borde brillante y líneas de barrido; no hace sombra ni tapa lo que hay detrás. El nexo lo usa para la vista previa de cada distrito. Un cliente que no lo conozca dibuja la geometría normal |
 | `behavior@1` | `module`, `abi`, `caps`, `fuel`, `where` | **Reservado.** El servidor lo rechaza hasta que exista el sandbox WASM |
 
@@ -332,7 +339,7 @@ web pone el suyo (el rival de la casa, que no viaja). El fantasma no choca ni cu
 | `ROUND` | `race`, `owner`, `round`, `state` (`countdown` \| `running` \| `done`), `now`, `go_at`, `laps`, `per_lap`, `entrants[]` (`session_id`, `name`, `player_no?`, `slot?`, `gates`, `at?`, `ms?`, `out?`) | Una ronda de una carrera de salida conjunta, a todo el lugar (ver «Carreras de salida conjunta»). `now` y `go_at`, en el reloj del servidor (ms). `entrants`, ordenados por cómo van: quien ha llegado (por su tiempo `ms`), quien corre (más puertas `gates` y, a igualdad, antes: `at`) y quien está fuera (`out`). Un cliente que no lo conozca lo ignora |
 | `LOCATED` | `session_id`, `p` | Contesta a `LOCATE`: su cabeza en su última pose. Lo mismo que vería quien se acercase andando |
 | `GHOST` | `owner`, `race`, `week?`, `name?`, `player_no?`, `ms?`, `lap?` | El fantasma de esta semana de una carrera: quién va primero, su tiempo y su carrera grabada (`lap`, como en `GHOST_PUT`, con las horas de las puertas que midió el servidor). Sin `lap`, esta semana aún no hay. Un cliente que no lo conozca lo ignora |
-| `SCORES` | `entity_id`, `kind`, `period?`, `rows` (`name`, `player_no?`, `value`, `ts`) | Los 10 primeros: tiempo en ms (carreras), fecha en que se completó (búsquedas), puntos del tramo (`points`, días UTC) o piezas construidas (`builds`: `name` es el proyecto, `ts` la última) |
+| `SCORES` | `entity_id`, `kind`, `period?`, `rows` (`name`, `player_no?`, `value`, `ts`) | Los 10 primeros: tiempo en ms (carreras), fecha en que se completó (búsquedas), puntos del tramo (`points`, días UTC), metros (`height`) o piezas construidas (`builds`: `name` es el proyecto, `ts` la última) |
 | `TILES` | `entity_id`, `round`, `state` (`show` \| `won` \| `lost` \| `idle`), `lit`, `done`, `ms_left?` | Estado de un tablero de baldosas, a todo el lugar. Índice de baldosa = fila × `cols` + columna, desde la esquina noroeste |
 | `REACTION` | `session_id`, `kind` | Alguien ha reaccionado (a quien esté cerca) |
 | `PAIR_OFFER` | `from`, `kind` | Solo a quien recibe la propuesta |
@@ -779,7 +786,8 @@ comprueban como en cualquier otro (`CHECKPOINT`, `COLLECT`: con la última pose 
   persona con su propia física, hacia donde corría (o de espaldas, contra la pared). Nada viaja aparte.
 - **Cómo lo ven los demás:** la pose lleva el movimiento en `emote`: `pk_vault`, `pk_mantle`,
   `pk_climb`, `pk_hang`, `pk_shimmy_l`, `pk_shimmy_r`, `pk_wallup`, `pk_wallrun_l`, `pk_wallrun_r`,
-  `pk_walljump`, `pk_slide`, `pk_slideup`, `pk_crouch`, `pk_roll`, `pk_land`, `pk_balance`, `pk_fall` y `pk_crash`. Cada
+  `pk_walljump`, `pk_slide`, `pk_slideup`, `pk_crouch`, `pk_roll`, `pk_land`, `pk_balance`, `pk_zip` (colgado de
+  una tirolina, §9 undecies), `pk_fall` y `pk_crash`. Cada
   cliente lo dibuja con su propio reloj desde que lo ve (los de una vez, con su duración típica) y la
   cabeza de la pose dice dónde está. Un cliente que no los conozca dibuja a la persona como siempre.
   Cumplen la regla de `emote` (`^[a-z_]{1,24}$`): nada nuevo en el esquema.
@@ -866,6 +874,45 @@ actividad, puede ponerlo también un proyecto en su parcela.
 - **`TAG_ROUND`**, a todo el lugar en cada cambio: quién entra o sale, la cuenta atrás, el comienzo,
   cada toque (`tag`), quién se queda fuera y el final; y a quien llega, el de cada ronda en juego. Lo
   único con temporizador es la ronda en juego (empezar a su hora y acabar a la suya): sin ronda, nada.
+
+## 9 undecies. Torres que se suben: lo que se mueve, bota o empuja
+
+Un lugar puede tener cosas que mueven a la gente: camas que botan, aire, tirolinas, plataformas que se
+mueven o se caen. Hoy, del sistema: **La Trastorre**, en Vertical (una grúa de 200 m cargada de trastos
+gigantes, con cinco escenarios cada vez más difíciles). **No viaja nada nuevo**: cada cliente lo calcula
+sobre su propio personaje con la hora del servidor (`packages/protocol/src/movers.ts`: `moverAt`,
+`gustAt`), así que todos ven cada cosa en el mismo sitio a la vez, y al servidor le llegan las poses de
+siempre, con los topes de siempre.
+
+- **Solo los pone el lugar.** `colliders@1`, `bounce@1`, `wind@1`, `mover@1`, `zipline@1`, `crumble@1` y
+  `climb@1` los pone el sistema o la administración; en una parcela, en la zona de pruebas o de cualquier
+  otra persona, `MUTATE_WORLD` responde `forbidden`: empujar a la gente fuera de donde está no es cosa de un
+  proyecto.
+- **`mover@1`**, con `f` = la parte del periodo por la que va (`ms / 1000 / period + phase`, sin su parte
+  entera). `line`: de su sitio a `to` y vuelta, parando `hold` del periodo en cada punta y saliendo y
+  llegando suave. `spin`: una vuelta por periodo alrededor de `around` (desde su sitio; sin él, sobre sí
+  misma), hacia `turn`. `swing`: cuelga de un punto `length` m por encima y se balancea `angle` grados a cada
+  lado; con `hit`, el bulto del extremo (de ese radio) lanza a quien pilla. Lo sólido lleva encima a quien
+  lo pisa o cuelga de ello, y al saltar se conserva su velocidad. Quien está encima se dibuja donde está la
+  cosa **ahora**, aunque su pose sea de hace un momento.
+- **`bounce@1`**: con el salto pulsado justo al caer se sube algo más (×1,1). Con `up` 0 y solo `keep`, un
+  colchón: devuelve una parte cada vez menor.
+- **`wind@1`**: `v` es la velocidad del aire, y el cuerpo tiende a ella: hacia arriba levanta hasta salir por
+  lo alto de la caja; de lado arrastra (agachado o colgado, casi nada). `gust`: sopla `on` s cada `every` s.
+- **`crumble@1`**: para cada cual, la suya (se cae la de quien la pisa, no la de los demás).
+- **`zipline@1`**: se coge saltando hacia el cable y se suelta con el salto, agachándose o al final. La pose
+  lleva `pk_zip`.
+- **`climb@1`.** Dentro de su cilindro el parkour va **fluido** (solo en el cliente): encadenar saltos da
+  ritmo (hasta 1,3 m/s más), los cantos se agarran también cayendo de lado, una caída no tira al suelo
+  (se aterriza rodando) y las demás personas no son sólidas. `stages[].at` es donde deja el **montacargas**, que devuelve a cada persona al
+  escenario más alto al que haya llegado (lo recuerda su navegador): es un salto, como cualquier otro.
+- **Los metros** los cuenta el servidor con las poses, solo a las cuentas: desde el suelo (menos de 2 m),
+  sin saltos (con el montacargas o un enlace no cuenta hasta volver a salir de abajo), lo que se aguanta casi
+  un segundo (no lo alto de un bote) y sin subir más deprisa de lo posible (18 m más 6 m/s). Se apuntan al
+  caerse, al irse y cada 20 s si se ha subido bastante, en los puntos del día con la clave `owner:id`: el
+  marcador `height` da el mejor de la semana (`week`), de hoy (`day`) o de siempre, en metros. La torre lleva
+  además una contrarreloj normal (`checkpoint@1`): la salida abajo, un punto por rellano y la meta arriba.
+- Se recorre sin VR (allí no hay parkour). Quien no conozca estos componentes ve los modelos quietos.
 
 ## 10. Códigos de error
 

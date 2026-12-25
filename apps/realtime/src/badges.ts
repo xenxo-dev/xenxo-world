@@ -12,6 +12,8 @@ export interface Badge {
     | { kind: "hunt"; key: string }
     | { kind: "race"; key: string; under_ms?: number }
     | { kind: "points"; key: string; total: number }
+    /** Lo más alto que ha subido una torre (`climb@1`), en metros y en un día. */
+    | { kind: "height"; key: string; metres: number }
     /** Primeros pasos: algo encontrado y una carrera terminada, en los distritos que sea. */
     | { kind: "first" };
   /** En castellano e inglés y, si lo tiene, en portugués (si no, la web lo enseña en inglés). */
@@ -165,6 +167,31 @@ export const BADGES: Badge[] = [
     color: "#c45aff",
   },
   {
+    id: "vertical_trastos",
+    district: "vertical",
+    rule: { kind: "height", key: "system:trastorre", metres: 80 },
+    name: { es: "Entre trastos", en: "Junk Climber", pt: "Entre tralhas" },
+    desc: { es: "Pasó de los 80 metros de La Trastorre, en Vertical, sin montacargas.", en: "Climbed past 80 metres on The Junkspire, in Vertical, without the hoist.", pt: "Passou dos 80 metros d'A Trastorre, em Vertical, sem elevador." },
+    color: "#ffc83d",
+  },
+  {
+    id: "vertical_trastorre",
+    district: "vertical",
+    rule: { kind: "race", key: "system:trastorre" },
+    name: { es: "La Trastorre", en: "The Junkspire", pt: "A Trastorre" },
+    desc: { es: "Subió los 200 metros de La Trastorre y se sentó arriba del todo.", en: "Climbed all 200 metres of The Junkspire and took a seat at the top.", pt: "Subiu os 200 metros d'A Trastorre e se sentou lá no topo." },
+    color: "#ff8a3d",
+  },
+  {
+    id: "vertical_sinvertigo",
+    district: "vertical",
+    // (6:00: sin caídas grandes. Un robot que no falla la sube en dos minutos y medio: test/climb.mts.)
+    rule: { kind: "race", key: "system:trastorre", under_ms: 360_000 },
+    name: { es: "Sin vértigo", en: "No Vertigo", pt: "Sem vertigem" },
+    desc: { es: "Subió La Trastorre en menos de 6 minutos.", en: "Climbed The Junkspire in under 6 minutes.", pt: "Subiu A Trastorre em menos de 6 minutos." },
+    color: "#ff3d81",
+  },
+  {
     id: "vertical_retos",
     district: "vertical",
     rule: { kind: "hunt", key: "system:retos" },
@@ -190,6 +217,7 @@ export function earnedIn(district: string, a: ActivityOf): string[] {
     const r = b.rule;
     if (r.kind === "hunt" && a.hunts_completed.some((h) => h.set_key === r.key)) out.push(b.id);
     if (r.kind === "race" && a.best_times.some((t) => t.race_key === r.key && (r.under_ms === undefined || t.ms < r.under_ms))) out.push(b.id);
+    if (r.kind === "height" && a.daily_points.some((p) => p.board_key === r.key && p.points >= r.metres)) out.push(b.id);
     if (r.kind === "points" && a.daily_points.filter((p) => p.board_key === r.key).reduce((s, p) => s + p.points, 0) >= r.total) out.push(b.id);
   }
   return out;

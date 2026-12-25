@@ -1,8 +1,8 @@
 import { isNear, placeOwned, useNearby } from "./nearby";
-import { Component, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Billboard, Text, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { ColliderV1, HologramV1, LabelV1, labelText, LightV1, MeshV1, PLACES, PrimitiveV1, TransformV1, type Entity } from "@xenxo/protocol";
+import { ColliderV1, HologramV1, LabelV1, labelText, LightV1, MeshV1, MoverV1, PLACES, PrimitiveV1, TransformV1, type Entity, type MoverDef } from "@xenxo/protocol";
 import { MAX_COLLISION_TRIS, MeshCollider } from "./MeshCollider";
 import { assetUrl } from "../config";
 import { labelLang, useLang } from "../i18n";
@@ -13,7 +13,8 @@ import type { Ambience, Features } from "./graphics";
 import { useFrame } from "@react-three/fiber";
 import { failedUrl, RETRY_MS, retryIn } from "./retry";
 import { useWarmed } from "./useWarmed";
-import { haloMaterial, hologramMaterial, lightweight, libraryMaterial, neonGlow, paintedLights, parseLibraryName, tickHolograms } from "./materials";
+import { addMoved } from "./gadgets/moved";
+import { haloMaterial, hologramMaterial, junkMaterial, lightweight, libraryMaterial, neonGlow, paintedLights, parseLibraryName, tickHolograms } from "./materials";
 
 /** Origen de un chunk respecto al lugar actual (que se dibuja en 0..CHUNK_SIZE). */
 const chunkOrigin = (chunkId: string) => world.offsetOf(chunkId);
@@ -98,7 +99,7 @@ function holoOf(color: string, opacity: number) {
   return h;
 }
 
-function MeshAsset({ hash, features, ambience, holo, dim }: { hash: string; features: Features; ambience: Ambience; holo: Holo; dim: number }) {
+function MeshAsset({ hash, features, ambience, holo, dim, onShown }: { hash: string; features: Features; ambience: Ambience; holo: Holo; dim: number; onShown?: (shown: boolean) => void }) {
   const gltf = useGLTF(assetUrl(hash), false, true);
   const shadows = features.shadows > 0;
   const scene = useMemo(() => {
@@ -129,6 +130,7 @@ function MeshAsset({ hash, features, ambience, holo, dim }: { hash: string; feat
           if (ao) bakedAo(ao);
           out = ref ? libraryMaterial(ref, features, ambience, ao, dim) : features.pbr ? m : lightweight(m);
           if (m.name === "xenxo-glow") out = paintedLights(out, ambience);
+          else if (m.name.startsWith("xenxo-trastos")) out = junkMaterial(out, features, ambience, m.name.endsWith("-far"));
           materialCache.set(key, out);
         }
         return out;
@@ -154,7 +156,64 @@ function MeshAsset({ hash, features, ambience, holo, dim }: { hash: string; feat
   // Entra en la escena con sus shaders compilados y sus texturas subidas (world/warm.ts): sin parones
   // al verlo por primera vez. Mientras se prepara uno nuevo (otro ambiente, otro nivel), sigue el de antes.
   const shown = useWarmed(scene, features.post);
+  const seen = !!shown;
+  useEffect(() => {
+    onShown?.(seen);
+    return () => onShown?.(false);
+  }, [seen, onShown]);
   return shown ? <primitive object={shown} /> : null;
+}
+
+/** Cuántas veces por segundo se mira si un modelo con nivel de lejos está cerca, y con cuánto margen se suelta el de cerca (m). */
+const NEAR_HZ = 4;
+const NEAR_OUT = 10;
+const _nearBox = new THREE.Box3();
+const _nearCam = new THREE.Vector3();
+
+/**
+ * Un modelo con su nivel de lejos (`mesh@1.near`): se ve ese (que pesa poco y está siempre) hasta que la
+ * cámara está a menos de `near` m de su caja; entonces se pide el de cerca y, cuando está preparado, se
+ * cambian. Al alejarse, se suelta.
+ */
+function NearMesh({ far, close, near, ...rest }: { far: string; close: string; near: number; features: Features; ambience: Ambience; holo: Holo; dim: number }) {
+  const [want, setWant] = useState(false);
+  const [ready, setReady] = useState(false);
+  const root = useRef<THREE.Group>(null);
+  const box = useRef<THREE.Box3 | null>(null);
+  const gltf = useGLTF(assetUrl(far), false, true);
+  const tick = useRef(Math.random() / NEAR_HZ);
+  useFrame(({ camera }, dt) => {
+    tick.current += dt;
+    if (tick.current < 1 / NEAR_HZ || !root.current) return;
+    tick.current = 0;
+    if (!box.current) box.current = new THREE.Box3().setFromObject(gltf.scene);
+    _nearBox.copy(box.current).applyMatrix4(root.current.matrixWorld);
+    const d = _nearBox.distanceToPoint(camera.getWorldPosition(_nearCam));
+    if (!want && d < near) setWant(true);
+    else if (want && d > near + NEAR_OUT) setWant(false);
+  });
+  return (
+    <group ref={root}>
+      <group visible={!(want && ready)}>
+        <MeshAsset hash={far} {...rest} />
+      </group>
+      {want && (
+        <SkipOnError url={assetUrl(close)}>
+          <Suspense fallback={null}>
+            <MeshAsset hash={close} onShown={setReady} {...rest} />
+          </Suspense>
+        </SkipOnError>
+      )}
+    </group>
+  );
+}
+
+/** El grupo de una entidad que se mueve (`mover@1`) o se cae (`crumble@1`): lo lleva gadgets/moved.ts. */
+function MovedGroup({ id, p, yaw, s, def, crumble, children }: { id: string; p: readonly [number, number, number]; yaw: number; s: readonly [number, number, number]; def: MoverDef | null; crumble: boolean; children: ReactNode }) {
+  const g = useRef<THREE.Group>(null);
+  const [x, y, z] = p, [sx, sy, sz] = s;
+  useLayoutEffect(() => (g.current ? addMoved({ id, g: g.current, x, y, z, yaw, s: [sx, sy, sz], def, crumble }) : undefined), [id, x, y, z, yaw, sx, sy, sz, def, crumble]);
+  return <group ref={g}>{children}</group>;
 }
 
 /**
@@ -272,7 +331,11 @@ const EntityView = memo(function EntityView({
   const light = LightV1.safeParse(entity.components["light@1"]);
   const hologram = HologramV1.safeParse(entity.components["hologram@1"]);
   // Equipos potentes: el LOD más detallado (el primero). Ligeros (Quest, móvil): el último.
-  const lod = mesh.success ? (features.lod === "detailed" ? mesh.data.lods[0] : mesh.data.lods[mesh.data.lods.length - 1]) : undefined;
+  // Con nivel de lejos (`near`), ese es el último: de cerca, el ligero es el de antes.
+  const lods = mesh.success ? mesh.data.lods : [];
+  const near = mesh.success && lods.length > 1 && !hologram.success ? mesh.data.near : undefined;
+  const lod = features.lod === "detailed" ? lods[0] : lods[lods.length - (near ? 2 : 1)];
+  const farLod = near ? lods[lods.length - 1] : undefined;
   const shadows = features.shadows > 0;
   const lit = light.success && (light.data.when === "always" || ambience === "night");
   // Luz de verdad, solo las del lugar; las de la gente, un charco de luz en el suelo (nearby.ts: placeOwned).
@@ -284,25 +347,12 @@ const EntityView = memo(function EntityView({
   const collider = ColliderV1.safeParse(entity.components["collider@1"]);
   const colLod = collider.success && collider.data.from_mesh && !collider.data.trigger && mesh.success ? mesh.data.lods[mesh.data.lods.length - 1] : undefined;
 
-  return (
+  // Lo que se mueve solo o se cae (§9 undecies): su grupo lo lleva gadgets/moved.ts, no React.
+  const mv = entity.components["mover@1"] !== undefined ? MoverV1.safeParse(entity.components["mover@1"]) : null;
+  const crumble = entity.components["crumble@1"] !== undefined;
+  const moves = !!mv?.success || crumble;
+  const inside = (
     <>
-    {colLod && colLod.tris <= MAX_COLLISION_TRIS && (
-      <SkipOnError url={assetUrl(colLod.hash)}>
-        <Suspense fallback={null}>
-          <MeshCollider id={entity.entity_id} hash={colLod.hash} x={p[0] + ox} y={p[1]} z={p[2] + oz} r={r} s={s} rev={entity.rev} />
-        </Suspense>
-      </SkipOnError>
-    )}
-    {showPool && light.success && (
-      <mesh
-        geometry={poolGeometry}
-        material={poolMaterial(light.data.color, Math.min(1, 0.25 + light.data.intensity * 0.35), features.post)}
-        position={[p[0] + ox, POOL_FLOOR_Y, p[2] + oz]}
-        scale={[Math.min(light.data.range, 7) * 1.5, 1, Math.min(light.data.range, 7) * 1.5]}
-        renderOrder={1}
-      />
-    )}
-    <group position={[p[0] + ox, p[1], p[2] + oz]} quaternion={r} scale={s}>
       {prim.success && <Primitive {...prim.data} pbr={features.pbr} glow={glow(ambience, features.bloom, dim)} shadows={shadows} holo={holo} />}
       {showLight && (
         <pointLight
@@ -316,7 +366,11 @@ const EntityView = memo(function EntityView({
         <Spin on={entity.components["collectible@1"] !== undefined}>
           <SkipOnError url={assetUrl(lod.hash)}>
             <Suspense fallback={null}>
-              <MeshAsset hash={lod.hash} features={features} ambience={ambience} holo={holo} dim={dim} />
+              {near && farLod && farLod !== lod ? (
+                <NearMesh far={farLod.hash} close={lod.hash} near={near} features={features} ambience={ambience} holo={holo} dim={dim} />
+              ) : (
+                <MeshAsset hash={lod.hash} features={features} ambience={ambience} holo={holo} dim={dim} />
+              )}
             </Suspense>
           </SkipOnError>
         </Spin>
@@ -342,7 +396,33 @@ const EntityView = memo(function EntityView({
           )}
         </FadeByDistance>
       )}
-    </group>
+    </>
+  );
+  return (
+    <>
+    {colLod && colLod.tris <= MAX_COLLISION_TRIS && (
+      <SkipOnError url={assetUrl(colLod.hash)}>
+        <Suspense fallback={null}>
+          <MeshCollider id={entity.entity_id} hash={colLod.hash} x={p[0] + ox} y={p[1]} z={p[2] + oz} r={r} s={s} rev={entity.rev} />
+        </Suspense>
+      </SkipOnError>
+    )}
+    {showPool && light.success && (
+      <mesh
+        geometry={poolGeometry}
+        material={poolMaterial(light.data.color, Math.min(1, 0.25 + light.data.intensity * 0.35), features.post)}
+        position={[p[0] + ox, POOL_FLOOR_Y, p[2] + oz]}
+        scale={[Math.min(light.data.range, 7) * 1.5, 1, Math.min(light.data.range, 7) * 1.5]}
+        renderOrder={1}
+      />
+    )}
+    {moves ? (
+      <MovedGroup id={entity.entity_id} p={[p[0] + ox, p[1], p[2] + oz]} yaw={Math.atan2(2 * (r[3] * r[1] + r[0] * r[2]), 1 - 2 * (r[1] * r[1] + r[0] * r[0]))} s={s} def={mv?.success ? (mv.data as MoverDef) : null} crumble={crumble}>
+        {inside}
+      </MovedGroup>
+    ) : (
+      <group position={[p[0] + ox, p[1], p[2] + oz]} quaternion={r} scale={s}>{inside}</group>
+    )}
     </>
   );
 });

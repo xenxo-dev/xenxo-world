@@ -24,7 +24,7 @@ El dominio sale de `WEB_DOMAIN` (por defecto `xenxo.io`), como en el despliegue.
 ## Las imágenes
 
 Están en `apps/web/public/og/<nombre>.jpg`: `xenxo.jpg` (la portada), `plaza.jpg` y una por distrito
-abierto, de 1200 × 630 px. Son **capturas reales del mundo**, sin retocar y sin HUD: nada de arte
+abierto, de 1200 × 630 px (y, si un sitio merece la suya, `<distrito>-<sitio>.jpg`, como la de La Trastorre). Son **capturas reales del mundo**, sin retocar y sin HUD: nada de arte
 conceptual ni de imágenes generadas (lo que se enseña al compartir tiene que ser lo que se encuentra
 al entrar).
 

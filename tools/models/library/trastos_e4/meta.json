@@ -1,0 +1,26 @@
+{
+  "name": "trastos_e4",
+  "platform": "Poly Haven",
+  "source": "https://polyhaven.com/models",
+  "license": "CC0",
+  "what": "La Trastorre: lo quieto del escenario 4",
+  "models": [
+    "SchoolChair_01",
+    "SchoolDesk_01",
+    "baseball_bat",
+    "cardboard_box_01",
+    "carved_wooden_elephant",
+    "cassette_player",
+    "chess_set",
+    "garden_gnome",
+    "painted_wooden_stool",
+    "rubber_duck_toy",
+    "throw_pillows_01"
+  ],
+  "files": [
+    "model.glb",
+    "light.glb",
+    "far.glb"
+  ],
+  "keep_origin": true
+}

@@ -13,4 +13,6 @@ lo que sobra). Cada carpeta lleva `model.glb` y
 
 | `weapon_pipa`, `weapon_chispa`, `weapon_canon`, `weapon_rafaga`, `weapon_trueno`, `weapon_tormenta`, `weapon_halcon`, `loot_crate`, `loot_crate_lid` | [Blaster Kit](https://kenney.nl/assets/blaster-kit) de Kenney (CC0, `tools/kits/kenney/blaster-kit`) | `node tools/models/library/blasters.mjs`: el cañón hacia +Z, a su largo y con la empuñadura en el origen; el cofre, caja y tapa por separado. Imprime la boca del cañón, el guardamanos y la bisagra (`apps/web/src/world/people/arms.ts`). Las fichas del HUD (`apps/web/public/armas/`), con `python3 tools/models/library/blasters-icons.py` |
 
+| `trastos_e1`…`trastos_e5`, `trasto_*` | [Poly Haven](https://polyhaven.com/models) (CC0): la lista, en el `meta.json` de cada uno | `node tools/models/trastos/prepare.mjs --src <carpeta>` (ver `tools/models/trastos/README.md`): lo quieto de cada escenario de La Trastorre, en un modelo con su atlas y tres niveles, y cada cosa que se mueve, en el suyo. Con `files` en su `meta.json`, `pack.mjs` toma cada nivel de su archivo, sin volver a simplificarlo |
+
 Añade cada uno a `CREDITS.md` (con su atribución si no es CC0).

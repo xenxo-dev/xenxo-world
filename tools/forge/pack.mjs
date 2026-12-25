@@ -124,10 +124,13 @@ for (const folder of existsSync(generatedDir) ? readdirSync(generatedDir).sort()
   if (!existsSync(metaFile)) continue;
   const meta = JSON.parse(readFileSync(metaFile, "utf8"));
   const lods = [];
-  for (let lod = 0; lod < 2; lod++) {
-    const doc = await io.read(join(generatedDir, folder, "model.glb"));
+  // Con `files` (los trastos: tools/models/trastos), cada nivel viene ya hecho en su archivo.
+  const files = meta.files ?? ["model.glb", "model.glb"];
+  const made = !!meta.files;
+  for (let lod = 0; lod < files.length; lod++) {
+    const doc = await io.read(join(generatedDir, folder, files[lod]));
     doc.setLogger(new Logger(Logger.Verbosity.WARN));
-    await doc.transform(flatten(), join_(), weld());
+    if (!made) await doc.transform(flatten(), join_(), weld());
     // Pista de render: las luces pintadas en la textura brillan (apps/web: paintedLights).
     if (meta.glow) for (const mat of doc.getRoot().listMaterials()) mat.setName("xenxo-glow");
     const scene = doc.getRoot().getDefaultScene() ?? doc.getRoot().listScenes()[0];
@@ -150,14 +153,16 @@ for (const folder of existsSync(generatedDir) ? readdirSync(generatedDir).sort()
     }
     await doc.transform(
       // Nivel detallado: tal cual (o reducido con `lod0_ratio` si el original es muy denso); ligero: `lod1_ratio`.
-      ...(lod === 1 || meta.lod0_ratio
+      ...(!made && (lod === 1 || meta.lod0_ratio)
         ? [simplify({ simplifier: MeshoptSimplifier, ratio: lod === 1 ? (meta.lod1_ratio ?? 0.5) : meta.lod0_ratio, error: lod === 1 ? (meta.lod1_error ?? 0.004) : 0.002 })]
         : []),
-      textureCompress({ encoder: sharp, targetFormat: "webp", resize: [meta.tex?.[lod] ?? (lod === 0 ? 1024 : 512), meta.tex?.[lod] ?? (lod === 0 ? 1024 : 512)], quality: 82 }),
+      ...(made ? [] : [textureCompress({ encoder: sharp, targetFormat: "webp", resize: [meta.tex?.[lod] ?? (lod === 0 ? 1024 : 512), meta.tex?.[lod] ?? (lod === 0 ? 1024 : 512)], quality: 82 })]),
       dedup(),
-      prune(),
-      quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 12 }),
-      meshopt({ encoder: MeshoptEncoder, level: "medium" }),
+      prune({ keepAttributes: made }),
+      // El segundo canal UV de los trastos va en metros (el grano): no se cuantiza.
+      ...(made
+        ? [quantize({ pattern: /^(POSITION|NORMAL|TEXCOORD_0)$/, quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 12 }), meshopt({ encoder: MeshoptEncoder, level: "medium", quantizePosition: 14, quantizeTexcoord: 12 })]
+        : [quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 12 }), meshopt({ encoder: MeshoptEncoder, level: "medium" })]),
     );
     const bytes = await io.writeBinary(doc);
     const report = inspectGlb(bytes);

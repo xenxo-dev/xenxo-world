@@ -14,6 +14,7 @@ import { RemotePeople, type RemoteDraw } from "./people/remotePeople";
 import { freezable, walkAmount } from "./avatar-model";
 import { crowdFrame, crowdView, joinCrowd, leaveCrowd, type CrowdEntry } from "./crowd";
 import { graphics } from "./graphics";
+import { rideAlong } from "./gadgets/physics";
 import { groundHeight } from "./collision";
 import { CustomAvatar } from "./CustomAvatar";
 import { useLpUrl } from "./lp-avatar";
@@ -225,6 +226,8 @@ function crowdedFor(id: string, full: number): boolean {
   return false;
 }
 
+const _ride = new THREE.Vector3();
+
 function RemoteAvatar({ sessionId, name, avatar, lp, paint, plate }: { sessionId: string; name: string; avatar?: AvatarRef; lp?: string; paint: string; plate: string }) {
   const body = useRef<THREE.Group>(null);
   const person = useRef<THREE.Group>(null);
@@ -278,6 +281,8 @@ function RemoteAvatar({ sessionId, name, avatar, lp, paint, plate }: { sessionId
   }, [sessionId, feetAt]);
   /** Lo que queda por deshacer cuando la muestra que se esperaba llega y no cae donde se la suponía (net/playout.ts). */
   const catchup = useRef(new Catchup()).current;
+  /** Lo que la lleva aquello en lo que va montada (gadgets/physics.ts), y lo que queda de ello al bajarse. */
+  const carried = useRef(new THREE.Vector3()).current;
   // Entre mucha gente (crowd.ts): quien no se ve no se toca y a los de más lejos no les toca a cada
   // frame. Y quien llega cuando ya hay mucha lleva la versión ligera de su avatar de serie.
   const crowd = useRef<CrowdEntry | null>(null);
@@ -327,6 +332,10 @@ function RemoteAvatar({ sessionId, name, avatar, lp, paint, plate }: { sessionId
     _a.x += catchup.x;
     _a.y += catchup.y;
     _a.z += catchup.z;
+    // Montada en algo que se mueve (un tren, un plato que gira), va con ello: su pose es de hace un momento.
+    if (rideAlong(_a.x, _a.y - EYE_HEIGHT, _a.z, rt, _ride)) carried.copy(_ride);
+    else carried.multiplyScalar(Math.exp(-dt * 7));
+    _a.add(carried);
     // Quien lleva a los ciudadanos recibe las poses de todo el lugar (§9 nonies): se dibuja (y se
     // anima) solo a quien está tan cerca como para que le llegaran sin eso.
     const far2 = (_a.x - self.x) ** 2 + (_a.z - self.z) ** 2;

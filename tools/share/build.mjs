@@ -120,7 +120,8 @@ for (const lang of Object.keys(LANGS)) {
     page(`${L.prefix.slice(1)}${L.prefix ? "/" : ""}d/${d.id}.html`, lang, { ...meta, path: `/d/${d.id}` });
     urls.push(abs(lang, `/d/${d.id}`));
     pages++;
-    // Sus sitios (world/guide.json): la misma vista previa del distrito, con el nombre del sitio delante.
+    // Sus sitios (world/guide.json): la vista previa del distrito (o la suya, si el sitio tiene una en
+    // og/<distrito>-<sitio>.jpg), con el nombre del sitio delante.
     const entries = Array.isArray(guide[d.id]) ? guide[d.id] : [];
     const spots = entries.flatMap((e) => [
       ...(e.levels ? [] : [{ id: e.id, name: text(lang, `guide.${d.id}.${e.id}`), desc: text(lang, `guide.${d.id}.${e.id}.text`) }]),
@@ -132,7 +133,7 @@ for (const lang of Object.keys(LANGS)) {
         path: `/d/${d.id}/${s.id}`,
         title: `${s.name} · ${d.name} · ${DOMAIN}`,
         desc: `${s.desc ?? d.desc} ${L.tail}`,
-        img: d.id,
+        img: existsSync(join(DIST, "og", `${d.id}-${s.id}.jpg`)) ? `${d.id}-${s.id}` : d.id,
         alt: `${s.name}, ${d.name}`,
       });
       pages++;

@@ -14,7 +14,7 @@
  */
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
-import { ColliderV1, TransformV1, type Entity } from "@xenxo/protocol";
+import { CollidersV1, ColliderV1, moverAt, moverRest, MoverV1, TransformV1, type Entity, type MoverAt, type MoverDef } from "@xenxo/protocol";
 import { world } from "../net/world-store";
 
 interface Box {
@@ -28,8 +28,76 @@ interface Box {
   /** Giro alrededor de Y (coseno y seno). */
   c: number;
   s: number;
-  /** No es del mundo (el coche aparcado propio): no entra en la física del coche. */
+  /** No está quieta (el coche aparcado propio, lo que lleva `mover@1`): no entra en la física del coche ni de las caídas. */
   dyn?: boolean;
+  /** Lo que se mueve: el círculo (en planta) del que nunca sale. */
+  range?: { x: number; z: number; r: number };
+  /** Es un asiento aunque sea estrecho (`collider@1.seat`). */
+  seat?: boolean;
+}
+
+/** Una caja que se mueve con la hora del servidor (`mover@1`, world/gadgets): su sitio y dónde está ahora. */
+export interface MovingBox {
+  id: string;
+  box: Box;
+  def: MoverDef;
+  /** El sitio de su entidad en reposo, a cuánto está de él el centro de la caja (ejes del lugar), y su giro. */
+  x: number;
+  y: number;
+  z: number;
+  ox: number;
+  oy: number;
+  oz: number;
+  yaw: number;
+  /** El giro de la entidad (rad): hacia dónde se balancea lo que cuelga. */
+  yaw0: number;
+  at: MoverAt;
+  /** Dónde estaba antes del último `tickMovers`: centro y giro. */
+  px: number;
+  py: number;
+  pz: number;
+  pyaw: number;
+}
+let moving: MovingBox[] = [];
+/** Lo sólido que ahora no lo es para quien juega (`crumble@1`: se ha caído). */
+const gone = new Set<string>();
+let goneVersion = 0;
+let seenGone = -1;
+
+/** Quita (o devuelve) lo sólido de una entidad, solo para este cliente. */
+export function setSolidGone(id: string, off: boolean) {
+  if (gone.has(id) === off) return;
+  if (off) gone.add(id);
+  else gone.delete(id);
+  goneVersion++;
+}
+
+/** Las cajas que se mueven, ya donde están ahora. */
+export function movingBoxes(): readonly MovingBox[] {
+  refresh();
+  return moving;
+}
+
+/** Lleva cada caja que se mueve a donde está a la hora `ms` del servidor (una vez por frame). */
+export function tickMovers(ms: number) {
+  refresh();
+  for (const m of moving) {
+    m.px = m.box.x;
+    m.py = m.box.y;
+    m.pz = m.box.z;
+    m.pyaw = m.yaw + m.at.yaw;
+    placeMover(m, ms);
+  }
+}
+
+function placeMover(m: MovingBox, ms: number) {
+  moverAt(m.def, ms, m.yaw0, m.at);
+  const c = Math.cos(m.at.yaw), s = Math.sin(m.at.yaw);
+  m.box.x = m.x + m.at.dx + m.ox * c + m.oz * s;
+  m.box.y = m.y + m.at.dy + m.oy;
+  m.box.z = m.z + m.at.dz - m.ox * s + m.oz * c;
+  m.box.c = Math.cos(m.yaw + m.at.yaw);
+  m.box.s = Math.sin(m.yaw + m.at.yaw);
 }
 
 let boxes: Box[] = [];
@@ -157,50 +225,82 @@ export const crowd = {
 /** Origen de un chunk respecto al lugar actual (que se dibuja en 0..CHUNK_SIZE). */
 const chunkOrigin = (chunkId: string) => world.offsetOf(chunkId);
 
+/** Lo sólido de una entidad: su caja (`collider@1`) o sus cajas (`colliders@1`) y, si se mueve, cómo. */
+interface Solid {
+  boxes: Box[];
+  fromMesh: boolean;
+  movers: MovingBox[];
+}
 /**
- * La caja de cada entidad (o que no tiene), leída una sola vez: las entidades no se modifican, se
+ * Lo sólido de cada entidad (o que no tiene nada), leído una sola vez: las entidades no se modifican, se
  * sustituyen (world-store), así que al cambiar una solo se lee esa. Vale mientras el lugar sea el
  * mismo (las cajas van respecto a él).
  */
-let parsed = new WeakMap<Entity, { box: Box; fromMesh: boolean } | null>();
+let parsed = new WeakMap<Entity, Solid | null>();
 let parsedIn = "";
 
-function boxOf(e: Entity): { box: Box; fromMesh: boolean } | null {
+function solidOf(e: Entity): Solid | null {
   const had = parsed.get(e);
   if (had !== undefined) return had;
-  let out: { box: Box; fromMesh: boolean } | null = null;
+  let out: Solid | null = null;
   const col = ColliderV1.safeParse(e.components["collider@1"]);
-  const t = col.success && !col.data.trigger ? TransformV1.safeParse(e.components["transform@1"]) : null;
-  if (col.success && t?.success) {
+  const many = CollidersV1.safeParse(e.components["colliders@1"]);
+  const single = col.success && !col.data.trigger;
+  const t = single || many.success ? TransformV1.safeParse(e.components["transform@1"]) : null;
+  if (t?.success) {
     const [ox, oz] = chunkOrigin(e.chunk_id);
     const [qx, qy, qz, qw] = t.data.r;
     // Solo el giro horizontal (los colisionadores del mundo están derechos).
     const yaw = Math.atan2(2 * (qw * qy + qx * qz), 1 - 2 * (qy * qy + qx * qx));
-    const [sx, sy, sz] = t.data.s;
-    const [hx, hy, hz] = col.data.half_extents;
-    out = {
-      fromMesh: !!col.data.from_mesh,
-      box: {
-        x: t.data.p[0] + ox,
-        y: t.data.p[1],
-        z: t.data.p[2] + oz,
-        hx: hx * Math.abs(sx),
-        hy: hy * Math.abs(sy),
-        hz: hz * Math.abs(sz),
-        c: Math.cos(yaw),
-        s: Math.sin(yaw),
-      },
+    const [sx, sy, sz] = t.data.s.map(Math.abs) as [number, number, number];
+    const x = t.data.p[0] + ox, y = t.data.p[1], z = t.data.p[2] + oz;
+    out = { boxes: [], fromMesh: single && !!col.data.from_mesh, movers: [] };
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const mv = MoverV1.safeParse(e.components["mover@1"]);
+    const add = (bx: number, by: number, bz: number, hx: number, hy: number, hz: number, turn: number) => {
+      // Del sitio de la entidad al centro de la caja, girado con ella.
+      const dx = bx * sx * c + bz * sz * s, dz = -bx * sx * s + bz * sz * c;
+      const a = yaw + turn;
+      const box: Box = { x: x + dx, y: y + by * sy, z: z + dz, hx: hx * sx, hy: hy * sy, hz: hz * sz, c: Math.cos(a), s: Math.sin(a) };
+      out!.boxes.push(box);
+      if (!mv.success) return;
+      box.dyn = true;
+      const def = mv.data as MoverDef;
+      const m: MovingBox = { id: e.entity_id, box, def, x, y, z, ox: dx, oy: by * sy, oz: dz, yaw: a, yaw0: yaw, at: moverRest(), px: 0, py: 0, pz: 0, pyaw: 0 };
+      box.range = moverRange(m);
+      placeMover(m, world.serverNow());
+      m.px = box.x;
+      m.py = box.y;
+      m.pz = box.z;
+      m.pyaw = a + m.at.yaw;
+      out!.movers.push(m);
     };
+    if (single) {
+      add(0, 0, 0, ...(col.data.half_extents as [number, number, number]), 0);
+      if (col.data.seat) out.boxes[0]!.seat = true;
+    }
+    if (many.success) for (const b of many.data.boxes) add(b[0], b[1], b[2], b[3], b[4], b[5], (b[6] * Math.PI) / 180);
+    if (mv.success) out.fromMesh = false;
   }
   parsed.set(e, out);
   return out;
+}
+
+/** El círculo (en planta) del que nunca sale una caja que se mueve. */
+function moverRange(m: MovingBox): { x: number; z: number; r: number } {
+  const half = Math.hypot(m.box.hx, m.box.hz), off = Math.hypot(m.ox, m.oz), d = m.def;
+  if (d.kind === "line") return { x: m.x + m.ox + (d.to?.[0] ?? 0) / 2, z: m.z + m.oz + (d.to?.[2] ?? 0) / 2, r: half + Math.hypot(d.to?.[0] ?? 0, d.to?.[2] ?? 0) / 2 };
+  if (d.kind === "swing") return { x: m.x + m.ox, z: m.z + m.oz, r: half + (d.length ?? 1) * Math.sin(((d.angle ?? 0) * Math.PI) / 180) };
+  const [ax, , az] = d.around ?? [0, 0, 0];
+  return { x: m.x + ax, z: m.z + az, r: half + off + Math.hypot(ax, az) };
 }
 
 function refresh() {
   // Solo cuando cambian las entidades (o las mallas, o el coche aparcado): que entre o salga gente no
   // rehace nada.
   const v = world.getEntitiesVersion();
-  if (v === version && meshVersion === seenMeshVersion && vehicleVersion === seenVehicleVersion) return;
+  if (v === version && meshVersion === seenMeshVersion && vehicleVersion === seenVehicleVersion && goneVersion === seenGone) return;
+  seenGone = goneVersion;
   version = v;
   seenMeshVersion = meshVersion;
   seenVehicleVersion = vehicleVersion;
@@ -209,14 +309,44 @@ function refresh() {
     parsed = new WeakMap();
   }
   const out: Box[] = [];
+  const mov: MovingBox[] = [];
   for (const e of world.entities.values()) {
-    const b = boxOf(e);
-    // Con su malla ya cargada, la caja de reserva no cuenta.
-    if (!b || (b.fromMesh && meshCols.has(e.entity_id))) continue;
-    out.push(b.box);
+    const b = solidOf(e);
+    // Con su malla ya cargada, la caja de reserva no cuenta. Lo que se ha caído (`crumble@1`), tampoco.
+    if (!b || (b.fromMesh && meshCols.has(e.entity_id)) || (gone.size && gone.has(e.entity_id))) continue;
+    out.push(...b.boxes);
+    if (b.movers.length) mov.push(...b.movers);
   }
+  moving = mov;
   if (vehicleBox) out.push(vehicleBox);
   boxes = out;
+  cells.clear();
+}
+
+/**
+ * Las cajas que pueden estar a menos de CELL_PAD m de (x, z): una lista por celda de CELL m, que se hace
+ * la primera vez que alguien pasa por ella. En un distrito hay más de mil cajas y el cuerpo mira a su
+ * alrededor decenas de veces por imagen (el parkour, sobre todo): mirarlas todas cada vez costaba más
+ * que todo lo demás en un móvil.
+ */
+const CELL = 8;
+const CELL_PAD = 3;
+const cells = new Map<number, Box[]>();
+function near(x: number, z: number): readonly Box[] {
+  const i = Math.floor(x / CELL), k = Math.floor(z / CELL);
+  const key = (i + 4096) * 8192 + (k + 4096);
+  let list = cells.get(key);
+  if (list) return list;
+  const x0 = i * CELL - CELL_PAD, x1 = x0 + CELL + 2 * CELL_PAD, z0 = k * CELL - CELL_PAD, z1 = z0 + CELL + 2 * CELL_PAD;
+  list = boxes.filter((b) => {
+    if (b.dyn && !b.range) return true;
+    const ex = b.range ? b.range.r : b.hx * Math.abs(b.c) + b.hz * Math.abs(b.s);
+    const ez = b.range ? b.range.r : b.hx * Math.abs(b.s) + b.hz * Math.abs(b.c);
+    const bx = b.range ? b.range.x : b.x, bz = b.range ? b.range.z : b.z;
+    return bx + ex > x0 && bx - ex < x1 && bz + ez > z0 && bz - ez < z1;
+  });
+  cells.set(key, list);
+  return list;
 }
 
 /** Lo más que la gente aparta a alguien en una pasada (m): menos que su radio (ver `resolveCircle`). */
@@ -278,7 +408,7 @@ export function resolveCircle(p: { x: number; z: number }, r: number, feet: numb
   refresh();
   for (let pass = 0; pass < 2; pass++) {
     if (people) pushFromPeople(p, r, feet, head);
-    for (const b of boxes) {
+    for (const b of near(p.x, p.z)) {
       if (feet > b.y + b.hy || head < b.y - b.hy) continue;
       // Al espacio local de la caja (giro inverso).
       const dx = p.x - b.x;
@@ -446,7 +576,7 @@ export function groundHeight(x: number, z: number, r: number, maxTop: number): n
   refresh();
   let g = 0;
   const r2 = r * r;
-  for (const b of boxes) {
+  for (const b of near(x, z)) {
     const top = b.y + b.hy;
     if (top <= g || top > maxTop) continue;
     if (planDist2(b, x, z) < r2) g = top;
@@ -459,7 +589,7 @@ export function groundHeight(x: number, z: number, r: number, maxTop: number): n
 export function floorAt(x: number, z: number, maxTop: number): number {
   refresh();
   let g = 0;
-  for (const b of boxes) {
+  for (const b of near(x, z)) {
     const top = b.y + b.hy;
     if (top <= g || top > maxTop) continue;
     if (planDist2(b, x, z) < 1e-6) g = top;
@@ -476,7 +606,7 @@ export function ceilingHeight(x: number, z: number, r: number, minBottom: number
   refresh();
   let c = Infinity;
   const r2 = r * r;
-  for (const b of boxes) {
+  for (const b of near(x, z)) {
     const bottom = b.y - b.hy;
     if (bottom >= c || bottom < minBottom) continue;
     if (planDist2(b, x, z) < r2) c = bottom;
@@ -497,7 +627,7 @@ const SEE_LOW = 0.8;
 
 /** ¿Está el punto dentro de alguna caja (con margen)? Con `see`, sin lo fino y bajo. */
 function inside(x: number, y: number, z: number, margin: number, see = false) {
-  for (const b of boxes) {
+  for (const b of near(x, z)) {
     if (Math.abs(y - b.y) > b.hy + margin) continue;
     if (see && b.hy <= SEE_LOW && Math.min(b.hx, b.hz) <= SEE_THIN) continue;
     const dx = x - b.x;
@@ -600,7 +730,7 @@ export function probeWall(ox: number, oy: number, oz: number, dx: number, dz: nu
   let best = far;
   let bnx = 0;
   let bnz = 0;
-  for (const b of boxes) {
+  for (const b of far <= CELL_PAD ? near(ox, oz) : boxes) {
     if (oy < b.y - b.hy || oy > b.y + b.hy) continue;
     // Al espacio de la caja (como en resolveCircle): el origen y la dirección.
     const px = ox - b.x;
@@ -677,7 +807,7 @@ export function probeWall(ox: number, oy: number, oz: number, dx: number, dz: nu
 export function solidColumn(x: number, z: number, y0: number, y1: number, r = 0): boolean {
   refresh();
   const r2 = r * r;
-  for (const b of boxes) {
+  for (const b of near(x, z)) {
     if (b.y + b.hy <= y0 || b.y - b.hy >= y1) continue;
     if (planDist2(b, x, z) <= r2) return true;
   }
@@ -699,15 +829,18 @@ function seatTaken(x: number, y: number, z: number, half: number) {
 }
 
 /**
- * Asiento cercano (un colisionador bajo y alargado, como un banco) para el gesto de sentarse.
+ * Asiento cercano para el gesto de sentarse (un colisionador bajo y alargado, como un banco,
+ * o una silla marcada: `collider@1.seat`). Con `y` (los pies de quien se sienta), solo los de su suelo.
  * Devuelve dónde colocarse y hacia dónde mirar (el frente del asiento es su +Z local).
  */
-export function findSeat(x: number, z: number, maxDist = 1.8): { x: number; z: number; yaw: number } | null {
+export function findSeat(x: number, z: number, maxDist = 1.8, y?: number): { x: number; z: number; yaw: number } | null {
   refresh();
   let best: { x: number; z: number; yaw: number } | null = null;
   let bestD = maxDist;
   for (const b of boxes) {
-    if (b.hy > 0.55 || b.hx < 0.6 || b.hz > 0.45) continue;
+    if (!b.seat && (b.hy > 0.55 || b.hx < 0.6 || b.hz > 0.45)) continue;
+    // A su altura (los pies, en su suelo): en una torre hay bancos por encima y por debajo.
+    if (y !== undefined && Math.abs(b.y - b.hy - y) > 0.6) continue;
     // Los pies, por delante del asiento (en local: +Z), de vuelta al mundo: así la cadera de la
     // animación de sentarse (33 cm detrás de los pies) cae sobre el asiento.
     const lz = SIT_FORWARD;

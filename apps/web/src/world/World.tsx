@@ -42,6 +42,7 @@ import { TagGames } from "./TagGames";
 import { VRTeleport } from "./xr/VRTeleport";
 import { HouseRival } from "./vehicle/Ghost";
 import { CarFx } from "./vehicle/CarFx";
+import { Gadgets } from "./gadgets/Gadgets";
 import skyDay from "./sky-day.json";
 import { splashActive, splashDone, splashProgress } from "../splash";
 
@@ -855,6 +856,7 @@ function Scene({ active, fixedDpr }: { active: boolean; fixedDpr: boolean }) {
         {!inNexo && <Activities />}
         {!inNexo && <TagGames />}
         {!inNexo && <LootChests />}
+        {!inNexo && !inPlaza && <Gadgets />}
         <Avatars />
         <PlaceMounted />
       </Suspense>

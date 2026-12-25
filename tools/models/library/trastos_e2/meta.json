@@ -1,0 +1,28 @@
+{
+  "name": "trastos_e2",
+  "platform": "Poly Haven",
+  "source": "https://polyhaven.com/models",
+  "license": "CC0",
+  "what": "La Trastorre: lo quieto del escenario 2",
+  "models": [
+    "brass_pan_01",
+    "brass_pot_01",
+    "cardboard_box_01",
+    "carrot_cake",
+    "croissant",
+    "dining_table",
+    "electric_stove",
+    "garden_gnome",
+    "lemon",
+    "vintage_electric_kettle",
+    "vintage_microwave",
+    "wooden_cutting_board",
+    "wooden_spoon"
+  ],
+  "files": [
+    "model.glb",
+    "light.glb",
+    "far.glb"
+  ],
+  "keep_origin": true
+}

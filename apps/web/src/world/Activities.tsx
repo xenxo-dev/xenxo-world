@@ -456,6 +456,9 @@ const PANEL_MAT = new THREE.MeshBasicMaterial({ color: "#0b0f18", transparent: t
 const panelGeo = new THREE.PlaneGeometry(1, 1);
 
 /** Título del marcador según lo que cuenta y de cuándo. */
+/** Lo que ocupa de ancho una letra de la marca, de media (en partes de su tamaño). */
+const TITLE_EM = 0.72;
+
 function Scoreboard({ entity }: { entity: Entity }) {
   const a = useActivity();
   const tr = TransformV1.safeParse(entity.components["transform@1"]);
@@ -480,11 +483,14 @@ function Scoreboard({ entity }: { entity: Entity }) {
   const rows = a.scores.get(entity.entity_id) ?? [];
   const line = h / 13;
   const value = (v: number, ts: number) => scoreValue(sb.data.kind, v, ts);
+  const title = boardTitle(sb.data.kind, sb.data.period);
+  // Que el título quepa en el panel (en los estrechos, los largos se salían por los lados).
+  const titleSize = Math.min(line * 1.4 * SIGN_SCALE, (w - line) / (title.length * TITLE_EM));
   return (
     <group position={pos} quaternion={tr.data.r}>
       <mesh geometry={panelGeo} material={PANEL_MAT} scale={[w, h, 1]} />
-      <Text font={SIGN_FONT_URL} fontSize={line * 1.4 * SIGN_SCALE} color="#33ddff" anchorX="center" anchorY="top" position={[0, h / 2 - line * 0.6, 0.01]}>
-        {boardTitle(sb.data.kind, sb.data.period)}
+      <Text font={SIGN_FONT_URL} fontSize={titleSize} color="#33ddff" anchorX="center" anchorY="top" position={[0, h / 2 - line * 0.6, 0.01]}>
+        {title}
       </Text>
       <Text font={FONT_URL} fontSize={line * 0.8} color="#e8edf7" anchorX="left" anchorY="top" lineHeight={1.35} position={[-w / 2 + line, h / 2 - line * 2.6, 0.01]} maxWidth={w - 2 * line}>
         {rows.length ? rows.map((r, i) => `${i + 1}. ${r.name}${r.player_no !== undefined ? ` #${r.player_no}` : ""} — ${value(r.value, r.ts)}`).join("\n") : t("activity.boardEmpty")}

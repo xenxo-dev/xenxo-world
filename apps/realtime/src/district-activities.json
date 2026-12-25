@@ -2561,6 +2561,49 @@
           ],
           "radius": 1.0
         }
+      },
+      {
+        "id": "trastorre",
+        "radius": 5.0,
+        "start": {
+          "p": [
+            32.0,
+            0,
+            -69.4
+          ],
+          "radius": 2.2
+        },
+        "cps": [
+          [
+            32.0,
+            40.0,
+            -83.0
+          ],
+          [
+            32.0,
+            80.0,
+            -83.0
+          ],
+          [
+            32.0,
+            120.0,
+            -83.0
+          ],
+          [
+            32.0,
+            160.0,
+            -83.0
+          ]
+        ],
+        "finish": {
+          "p": [
+            32.0,
+            200.0,
+            -83.0
+          ],
+          "radius": 5.0
+        },
+        "trastorre": true
       }
     ],
     "hunts": [
@@ -2995,6 +3038,304 @@
         "style": "sign",
         "max_distance": 16,
         "level": "nivel6"
+      },
+      {
+        "text": {
+          "es": "LA TRASTORRE",
+          "en": "THE JUNKSPIRE"
+        },
+        "p": [
+          32.0,
+          189.5,
+          -62.86
+        ],
+        "yaw": 0,
+        "size": 2.1,
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "LA TRASTORRE",
+          "en": "THE JUNKSPIRE"
+        },
+        "p": [
+          32.0,
+          189.5,
+          -63.14
+        ],
+        "yaw": 180,
+        "size": 2.1,
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "LA TRASTORRE",
+          "en": "THE JUNKSPIRE"
+        },
+        "p": [
+          36.228,
+          4.19,
+          135.404
+        ],
+        "yaw": 344.0,
+        "size": 0.42,
+        "width": 4.4,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "200 metros de trastos hasta una silla",
+          "en": "200 metres of junk up to a chair"
+        },
+        "p": [
+          36.228,
+          3.65,
+          135.404
+        ],
+        "yaw": 344.0,
+        "size": 0.2,
+        "width": 4.4,
+        "max_distance": 45,
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "LA TRASTORRE\nDoscientos metros de trastos. Cinco escenarios, cada uno más difícil. Arriba del todo, una silla.",
+          "en": "THE JUNKSPIRE\nTwo hundred metres of junk. Five stages, each one harder. At the very top, a chair."
+        },
+        "p": [
+          14.5,
+          3.55,
+          -74.0
+        ],
+        "yaw": 50.0,
+        "size": 0.42,
+        "width": 7.4,
+        "max_distance": 70,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "EL MONTACARGAS\nTe sube al último escenario al que hayas llegado. Para el marcador solo cuenta subir desde abajo.",
+          "en": "THE HOIST\nIt takes you up to the last stage you reached. For the board, only climbs from the bottom count."
+        },
+        "p": [
+          14.5,
+          1.55,
+          -74.0
+        ],
+        "yaw": 50.0,
+        "size": 0.26,
+        "width": 7.2,
+        "max_distance": 34,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "1 · EL TRASTERO\nFÁCIL",
+          "en": "1 · THE STORAGE ROOM\nEASY"
+        },
+        "p": [
+          32.0,
+          3.3,
+          -81.55
+        ],
+        "yaw": 0,
+        "size": 0.28,
+        "width": 2.8,
+        "max_distance": 40,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "2 · LA COCINA\nMEDIO",
+          "en": "2 · THE KITCHEN\nMEDIUM"
+        },
+        "p": [
+          30.55,
+          42.5,
+          -83.0
+        ],
+        "yaw": 270,
+        "size": 0.28,
+        "width": 2.8,
+        "max_distance": 26,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "3 · EL SALÓN\nDIFÍCIL",
+          "en": "3 · THE LIVING ROOM\nHARD"
+        },
+        "p": [
+          32.0,
+          82.5,
+          -81.55
+        ],
+        "yaw": 0,
+        "size": 0.28,
+        "width": 2.8,
+        "max_distance": 26,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "4 · EL CUARTO DE LOS JUGUETES\nDIFÍCIL",
+          "en": "4 · THE TOY ROOM\nHARD"
+        },
+        "p": [
+          30.55,
+          122.5,
+          -83.0
+        ],
+        "yaw": 270,
+        "size": 0.28,
+        "width": 2.8,
+        "max_distance": 26,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "5 · LA AZOTEA\nTRYHARD",
+          "en": "5 · THE ROOFTOP\nTRYHARD"
+        },
+        "p": [
+          33.45,
+          162.5,
+          -83.0
+        ],
+        "yaw": 90,
+        "size": 0.28,
+        "width": 2.8,
+        "max_distance": 26,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "Las camas botan.",
+          "en": "Beds bounce."
+        },
+        "p": [
+          38.37,
+          5.9,
+          -83.63
+        ],
+        "yaw": 33.7,
+        "size": 0.2,
+        "width": 2.6,
+        "max_distance": 17,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "El vapor te sube.",
+          "en": "The steam lifts you."
+        },
+        "p": [
+          33.88,
+          62.7,
+          -89.12
+        ],
+        "yaw": 205.4,
+        "size": 0.2,
+        "width": 2.6,
+        "max_distance": 17,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "Salta junto al cuadro y corre por él.",
+          "en": "Jump next to the painting and run along it."
+        },
+        "p": [
+          27.08,
+          85.8,
+          -87.1
+        ],
+        "yaw": 149.5,
+        "size": 0.2,
+        "width": 2.6,
+        "max_distance": 17,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "Salta hacia el cable.",
+          "en": "Jump for the cable."
+        },
+        "p": [
+          26.58,
+          106.9,
+          -79.59
+        ],
+        "yaw": 297.9,
+        "size": 0.2,
+        "width": 2.6,
+        "max_distance": 17,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "Al tren, en marcha.",
+          "en": "Hop on the moving train."
+        },
+        "p": [
+          26.79,
+          135.8,
+          -86.72
+        ],
+        "yaw": 234.5,
+        "size": 0.2,
+        "width": 2.6,
+        "max_distance": 17,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "De pared en pared.",
+          "en": "Wall to wall."
+        },
+        "p": [
+          34.89,
+          169.0,
+          -77.29
+        ],
+        "yaw": 353.0,
+        "size": 0.2,
+        "width": 2.6,
+        "max_distance": 17,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "TANTO PARA ESTO\nUna silla. Pero menudas vistas.",
+          "en": "ALL THAT FOR THIS\nA chair. But what a view."
+        },
+        "p": [
+          29.81,
+          201.55,
+          -85.6
+        ],
+        "yaw": 40,
+        "size": 0.17,
+        "width": 2.3,
+        "max_distance": 16,
+        "style": "sign",
+        "trastorre": true
       }
     ],
     "boards": [
@@ -3226,6 +3567,52 @@
           "es": "RETOS",
           "en": "CHALLENGES"
         }
+      },
+      {
+        "kind": "height",
+        "id": "trastorre",
+        "period": "week",
+        "p": [
+          47.94,
+          2.7,
+          -75.86
+        ],
+        "yaw": 310.0,
+        "size": [
+          4.4,
+          3.4
+        ],
+        "title": {
+          "es": "METROS · SEMANA",
+          "en": "METRES · WEEK"
+        },
+        "title_size": 0.36,
+        "title_y": 2.0,
+        "stand": true,
+        "trastorre": true
+      },
+      {
+        "kind": "race",
+        "id": "trastorre",
+        "period": "week",
+        "p": [
+          51.06,
+          2.7,
+          -72.14
+        ],
+        "yaw": 310.0,
+        "size": [
+          4.4,
+          3.4
+        ],
+        "title": {
+          "es": "HASTA ARRIBA · SEMANA",
+          "en": "TO THE TOP · WEEK"
+        },
+        "title_size": 0.36,
+        "title_y": 2.0,
+        "stand": true,
+        "trastorre": true
       }
     ],
     "props": [
@@ -3313,6 +3700,72 @@
         "color": "#ffd08a",
         "intensity": 2.2,
         "range": 9
+      },
+      {
+        "p": [
+          30.3,
+          3.2,
+          -77.0
+        ],
+        "color": "#ffd9a0",
+        "intensity": 2.4,
+        "range": 16,
+        "trastorre": true
+      },
+      {
+        "p": [
+          29.55,
+          43.0,
+          -83.88
+        ],
+        "color": "#2fd6ff",
+        "intensity": 2.6,
+        "range": 14,
+        "trastorre": true
+      },
+      {
+        "p": [
+          33.16,
+          83.0,
+          -80.67
+        ],
+        "color": "#ffc83d",
+        "intensity": 2.6,
+        "range": 14,
+        "trastorre": true
+      },
+      {
+        "p": [
+          30.51,
+          123.0,
+          -80.87
+        ],
+        "color": "#ff8a3d",
+        "intensity": 2.6,
+        "range": 14,
+        "trastorre": true
+      },
+      {
+        "p": [
+          34.59,
+          163.0,
+          -82.74
+        ],
+        "color": "#ff3d81",
+        "intensity": 2.6,
+        "range": 14,
+        "trastorre": true
+      },
+      {
+        "p": [
+          34.56,
+          203.0,
+          -83.45
+        ],
+        "color": "#ffe2b0",
+        "intensity": 2.6,
+        "range": 14,
+        "trastorre": true
       }
     ],
     "games": [
@@ -3334,6 +3787,34 @@
           "r": 50
         },
         "seconds": 120
+      }
+    ],
+    "portals": [
+      {
+        "p": [
+          36.2,
+          1.4,
+          135.5
+        ],
+        "yaw": 344.0,
+        "size": [
+          3.2,
+          2.8
+        ],
+        "color": "#ffc83d",
+        "title": {
+          "es": "La Trastorre",
+          "en": "The Junkspire"
+        },
+        "to": {
+          "p": [
+            32.0,
+            0,
+            -59.0
+          ],
+          "yaw": 0
+        },
+        "trastorre": true
       }
     ]
   }

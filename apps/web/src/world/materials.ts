@@ -293,6 +293,51 @@ export function paintedLights(m: THREE.Material, ambience: Ambience): THREE.Mate
 }
 
 /* ------------------------------------------------------------------ */
+/* Trastos gigantes (tools/models/trastos): `xenxo-trastos`              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Los trastos de La Trastorre van de cinco a treinta veces su tamaño, y varios en un atlas: de cerca, su
+ * color sale borroso. Se le pone encima un grano fino (el enlucido de la biblioteca, a dos escalas y en
+ * metros: su segundo canal UV), que da algo nítido que ver y varía el brillo; de lejos, los mipmaps lo
+ * dejan en su media y no se nota. De noche brillan un poco de su color: cuelgan en el aire, sin farolas.
+ */
+const GRAIN_MEAN = 0.648; // la media (lineal) de su albedo: multiplicar por él no aclara ni oscurece
+const junk = new Map<string, THREE.Material>();
+export function junkMaterial(m: THREE.Material, f: Features, ambience: Ambience, far: boolean): THREE.Material {
+  const src = m as THREE.MeshStandardMaterial;
+  if (!src.map) return m;
+  const night = ambience === "night";
+  const grain = !far && f.textures ? tex("estuco", "albedo", f.textures) : null;
+  const key = `${m.uuid}|${night}|${grain ? f.textures : 0}`;
+  let out = junk.get(key);
+  if (out) return out;
+  const c = m.clone() as THREE.MeshStandardMaterial;
+  const self = night ? 0.075 : 0;
+  c.onBeforeCompile = (shader) => {
+    if (grain) {
+      shader.uniforms.uGrain = { value: grain };
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\n#ifndef USE_UV1\nattribute vec2 uv1;\n#endif\nvarying vec2 vGrain;")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvGrain = uv1;");
+    }
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\n${grain ? "uniform sampler2D uGrain;\nvarying vec2 vGrain;\n" : ""}float xGrain = 1.0;`)
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        ${grain ? `xGrain = (texture2D(uGrain, vGrain * 0.63).r * 0.55 + texture2D(uGrain, vGrain.yx * 2.9 + 0.37).r * 0.45) / ${GRAIN_MEAN.toFixed(3)};\ndiffuseColor.rgb *= mix(1.0, xGrain, 0.62);` : ""}`,
+      )
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * mix(1.0, 2.0 - xGrain, 0.45), 0.08, 1.0);")
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\n${self ? `totalEmissiveRadiance += diffuseColor.rgb * ${self.toFixed(3)};` : ""}`);
+  };
+  c.customProgramCacheKey = () => `xenxo-junk-${grain ? 1 : 0}-${self}`;
+  junk.set(key, c);
+  out = c;
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
 /* Construcción de materiales                                           */
 /* ------------------------------------------------------------------ */
 

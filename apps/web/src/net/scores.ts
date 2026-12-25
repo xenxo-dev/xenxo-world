@@ -24,6 +24,7 @@ export function boardTitle(kind: string, period?: string) {
   if (kind === "builds") return t("activity.boardBuilds");
   if (kind === "points") return period === "week" ? t("activity.boardPointsWeek") : period === "all" ? t("activity.boardPointsAll") : t("activity.boardPoints");
   if (kind === "race") return period === "week" ? t("activity.boardRaceWeek") : t("activity.boardRace");
+  if (kind === "height") return t(period === "week" ? "activity.boardHeightWeek" : period === "day" ? "activity.boardHeightDay" : "activity.boardHeight");
   return t("activity.boardHunt");
 }
 
@@ -37,6 +38,7 @@ export function timeAgo(ts: number) {
 export function scoreValue(kind: string, v: number, ts: number) {
   if (kind === "race") return formatRaceTime(v);
   if (kind === "points") return t("activity.points", { n: v });
+  if (kind === "height") return `${v} m`;
   if (kind === "builds") return t("activity.builds", { n: v, ago: timeAgo(ts) });
   return new Date(ts).toLocaleDateString();
 }

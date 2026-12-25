@@ -34,13 +34,15 @@ import pieces  # noqa: E402
 import props  # noqa: E402
 import tower  # noqa: E402
 import townhouse  # noqa: E402
+import trastorre  # noqa: E402
+import trastorre_forja  # noqa: E402
 import vertical  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_OUT = os.path.join(ROOT, "tools", "forge", "out")
 
 # Tamaño del mapa de oclusión por pieza: [detallado, ligero]
-AO_SIZE = {"district": (1024, 512), "nexo": (1024, 512), "building": (1024, 512), "tower": (1024, 512), "fountain": (512, 256), "ground": (2048, 1024), "prop": (256, 128)}
+AO_SIZE = {"district": (1024, 512), "nexo": (1024, 512), "building": (1024, 512), "tower": (1024, 512), "fountain": (512, 256), "ground": (2048, 1024), "prop": (256, 128), "climb": (512, 256)}
 
 
 def place(ob, x: float, z: float, facing_deg: float = 0.0) -> None:
@@ -134,9 +136,15 @@ def main() -> None:
             add("vertical_towers_b", "district", lambda d, dd=dd: vertical.towers_object(dd["color"], d, "b"), [(ox + 32.0, 32.0, 0)])
             # La escalera de la Gran Pila: su malla es su colisión (mesh_collider).
             add("vertical_stairs", "district", lambda d, dd=dd: vertical.stairs_object(dd["color"], d), [(ox + 32.0, 32.0, 0)])
+            # La Trastorre: la grúa, los brazos y lo que se mueve, cada cosa aparte (los demás trastos, tools/models/trastos).
+            for k, (name, kind, fn) in enumerate(trastorre_forja.pieces()):
+                add(name, kind, fn, [(ox - 60.0 + 40.0 * (k % 6), -700.0 - 40.0 * (k // 6), 0)])
     # Los niveles y los retos de Vertical (sus puntos salen de su plano) en la ficha de actividades; antes
     # que las colisiones: sus marcadores de pie también chocan.
     vertical.write_levels(vertical.ACTIVITIES)
+    trastorre.write_climb()
+    trastorre.write_activities()
+    trastorre.write_route()
     # Y lo que sale del trazado del circuito de Arcade: la carrera, la parrilla, las placas de turbo…
     circuit.write_activities()
     vertigo.write_activities()

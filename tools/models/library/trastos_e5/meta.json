@@ -1,0 +1,24 @@
+{
+  "name": "trastos_e5",
+  "platform": "Poly Haven",
+  "source": "https://polyhaven.com/models",
+  "license": "CC0",
+  "what": "La Trastorre: lo quieto del escenario 5",
+  "models": [
+    "cardboard_box_01",
+    "concrete_cat_statue",
+    "exterior_aircon_unit",
+    "painted_wooden_stool",
+    "plastic_monobloc_chair_01",
+    "propane_tank",
+    "street_lamp_01",
+    "utility_box_01",
+    "watering_can_metal_01"
+  ],
+  "files": [
+    "model.glb",
+    "light.glb",
+    "far.glb"
+  ],
+  "keep_origin": true
+}
