@@ -42,7 +42,7 @@ R = 9.8                   # por dónde va la ruta: las puntas de cada cosa caen 
 STAGE = 40.0              # metros de cada escenario
 TOP = 200.0
 MAST = 1.15               # medio lado de la grúa
-WIDE = (1.15, 1.75, 1.6, 1.8, 1.7)   # lo que se ensanchan los huecos en cada escenario
+WIDE = (1.15, 2.2, 1.6, 1.8, 1.7)   # lo que se ensanchan los huecos en cada escenario
 DECK = 5.0                # del eje al borde de los rellanos
 
 
@@ -303,11 +303,11 @@ def stage2(pl: Plan, a0: float) -> None:
     t.put("stove", 4.2, 45.4, 1.4, up=11.0, sound="hot", flip=True)
     t.put("pan", 16.0, 49.0, 1.4, along="d", flip=True)
     # Los platos: giran cada vez más deprisa y son cada vez más pequeños.
-    t.move("plato1", "plate", 11.0, 49.8, 1.6, {"kind": "spin", "period": 6, "turn": 1})
-    t.move("plato2", "plate", 9.6, 50.9, 1.8, {"kind": "spin", "period": 5, "turn": -1})
-    t.move("plato3", "plate", 8.2, 52.0, 2.0, {"kind": "spin", "period": 4, "turn": 1})
-    t.put("cake", 12.0, 53.1, 1.9)
-    t.put("toaster", 1.0, 53.7, 1.6, up=15.0, sound="toaster", flip=True)
+    t.move("plato1", "plate", 10.0, 49.8, 1.6, {"kind": "spin", "period": 4.2, "turn": 1})
+    t.move("plato2", "plate", 8.4, 51.1, 1.8, {"kind": "spin", "period": 3.6, "turn": -1})
+    t.move("plato3", "plate", 7.0, 52.4, 1.9, {"kind": "spin", "period": 3.0, "turn": 1})
+    t.put("cake", 10.5, 53.6, 1.8)
+    t.put("toaster", 1.0, 54.1, 1.5, up=14.8, sound="toaster", flip=True)
     t.put("dining_table", 2.0, 60.8, 1.6, flip=True)
     # La tetera, al lado de la mesa: su vapor sube diez metros.
     a = t.step(2.2, 1.0, R)
@@ -316,10 +316,10 @@ def stage2(pl: Plan, a0: float) -> None:
     pl.wind(x, 60.4, 70.6, z, 1.25, 1.25, (0, 8.6, 0), look="steam")
     pl.go("wind", x, 60.8, z, on="vapor", top=70.6)
     t.a, t.half, t.y = a, 0.6, 70.0
-    t.put("pot", 9.0, 69.6, 2.2)
-    t.move("cajon1", "drawer", 1.0, 70.9, 1.4, {"kind": "line", "to": ("out", -2.0), "period": 5.0, "hold": 0.12}, flip=True, hint={})
-    t.move("cajon2", "drawer", 1.0, 72.2, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 5.0, "hold": 0.12, "phase": 0.33}, flip=True, hint={})
-    t.move("cajon3", "drawer", 1.0, 73.5, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 5.0, "hold": 0.12, "phase": 0.66}, flip=True, hint={})
+    t.put("pot", 7.6, 69.6, 2.1)
+    t.move("cajon1", "drawer", 1.0, 70.9, 1.4, {"kind": "line", "to": ("out", -2.0), "period": 4.0, "hold": 0.12}, flip=True, hint={})
+    t.move("cajon2", "drawer", 1.0, 72.2, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 4.0, "hold": 0.12, "phase": 0.33}, flip=True, hint={})
+    t.move("cajon3", "drawer", 1.0, 73.5, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 4.0, "hold": 0.12, "phase": 0.66}, flip=True, hint={})
     t.put("croissant", 18.0, 74.2, 1.6, up=15.2, sound="soft")
 
 
@@ -568,6 +568,7 @@ def fan(pl: Plan, t: Track, mid: str, top: float, scale: float, period: float) -
 
 MAT_L, MAT_W, MAT_H = 5.4, 3.6, 0.7   # los colchones del pie
 AWAY = 48.0   # a cuántos grados del final de un escenario empieza el siguiente
+SALON_AT = 54.50974397887913   # dónde empieza el salón (fijo: así la cocina se cambia sin mover nada de lo de arriba)
 
 
 def plan() -> Plan:
@@ -578,8 +579,9 @@ def plan() -> Plan:
     # de lo que lanza hasta el rellano no puede haber nada (se daba con la cabeza en lo de arriba).
     for n, (stage, turn) in enumerate(((stage2, -1), (stage3, 1), (stage4, -1), (stage5, 1)), 1):
         a = ang(pl.route[-1]["p"])
-        to_deck(pl, n, STAGE * n, a, a + turn * AWAY)
-        stage(pl, a + turn * AWAY)
+        out = SALON_AT if n == 2 else a + turn * AWAY
+        to_deck(pl, n, STAGE * n, a, out)
+        stage(pl, out)
     a = ang(pl.route[-1]["p"])
     to_deck(pl, 5, TOP, a, a + 60)
     clutter(pl)

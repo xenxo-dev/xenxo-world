@@ -241,16 +241,16 @@ check(climbsHere().length === 1 && zipLines().length === CLIMB.zips.length, "la 
 console.log("Cada escenario, más difícil:");
 /* ------------------------------------------------------------------ */
 {
-  const N = 12;
+  const N = 40;
   const mean = [0, 1, 2, 3, 4].map((s) => {
     let n = 0;
     for (let k = 1; k <= N; k++) n += session(ROUTE, k, marks[s]!, marks[s + 1]!, { clumsy: 2 }).falls.reduce((a, b) => a + b, 0);
     return n / N;
   });
   console.log(`    caídas de media de quien acaba de llegar: ${mean.map((m, i) => `${i + 1}: ${m.toFixed(2)}`).join(" · ")}`);
-  check(mean[0]! < 1.2 && mean[1]! < 1.6, "los dos primeros los sube cualquiera (menos de dos caídas)");
-  check(mean[2]! > Math.max(mean[0]!, mean[1]!) && mean[3]! > mean[2]! * 0.9, "el salón y los juguetes ya cuestan");
-  check(mean[4]! > mean[3]! && mean[4]! > 3, "la azotea es para tryhards");
+  check(mean[0]! < 0.3 && mean[1]! < 1, "los dos primeros los sube cualquiera");
+  check(mean.every((m, i) => !i || m > mean[i - 1]! * 1.2), "cada uno cuesta más que el de antes");
+  check(mean[4]! > 2.5, "y la azotea es para tryhards");
 }
 
 /* ------------------------------------------------------------------ */

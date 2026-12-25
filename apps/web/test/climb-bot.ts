@@ -51,6 +51,8 @@ export interface Climbed {
   /** Hasta qué tramo de la ruta ha llegado y si la ha acabado. */
   leg: number;
   done: boolean;
+  /** Se ha caído (y no: se ha quedado atascado en un sitio, que es cosa suya y no de la torre). */
+  fell: boolean;
   secs: number;
   y: number;
   /** Parte del tiempo que va a más de 3 m/s (de lado o hacia arriba): lo fluido que es. */
@@ -119,7 +121,7 @@ export class Pilot {
     this.route = legs.map((l) => ({ ...l, p: [...l.p] as [number, number, number] }));
     this.i = o.from ?? 0;
     this.to = o.to ?? this.route.length;
-    this.out = { leg: this.i, done: false, secs: 0, y: 0, moving: 0, log: [], moves: new Map(), legSecs: [] };
+    this.out = { leg: this.i, done: false, fell: false, secs: 0, y: 0, moving: 0, log: [], moves: new Map(), legSecs: [] };
     this.rnd = o.human === undefined ? null : dice(o.human);
     this.off.early = o.early ?? 0;
     this.roll();
@@ -325,6 +327,7 @@ export class Pilot {
     if (late || b.y < Math.min(leg.p[1], this.route[this.i - 1]?.p[1] ?? 0) - 9) {
       this.say(`✗ tramo ${this.i} (${leg.k} ${leg.on ?? ""}): ${late ? "no llega" : "se cae"}; está en (${b.x.toFixed(1)}, ${b.y.toFixed(1)}, ${b.z.toFixed(1)}), iba a (${leg.p.join(", ")}) [${pk.move}]`);
       this.failed = true;
+      this.out.fell = !late;
     }
   }
 }
@@ -366,7 +369,7 @@ export function play(legs: Leg[], o: PlayOptions = {}): Climbed {
   return pilot.out;
 }
 
-/** Una partida como la de una persona: al caerse, vuelve al sitio de antes y sigue. Cuántas veces se cae en cada tramo. */
+/** Una partida como la de una persona: al caerse, vuelve al sitio de antes y sigue. Cuántas veces se cae en cada tramo (lo de quedarse atascado no cuenta: una persona da un paso). */
 export function session(legs: Leg[], seed: number, from: number, to: number, o: PlayOptions = {}): { falls: number[]; secs: number } {
   const falls = new Array<number>(legs.length).fill(0);
   let i = from, n = 0, secs = 0;
@@ -374,7 +377,7 @@ export function session(legs: Leg[], seed: number, from: number, to: number, o: 
     const r = play(legs, { ...o, human: seed * 1000 + n++, from: i, to, t0: secs + seed * 3.7 });
     secs += r.secs;
     if (r.done) break;
-    falls[r.leg]!++;
+    if (r.fell) falls[r.leg]!++;
     // De vuelta: un par de sitios antes.
     i = Math.max(from, r.leg - 1);
   }
