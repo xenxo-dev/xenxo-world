@@ -59,12 +59,26 @@ export const DISPLAY_GLSL = /* glsl */ `
 let patched = false;
 
 /**
- * La bruma de los materiales de Three.js, igual por los dos caminos (ver arriba). Una vez, antes
- * de que se compile ningún material.
+ * Con el MSAA del post-proceso (calidad media), en el filo de un triángulo lo que se interpola se sale de él
+ * y alguna cuenta daba algo que no es un número (uno de cada cien fotogramas, un píxel). El resplandor lo
+ * repartía por toda la imagen: un fogonazo negro. Lo que no se puede pintar no se pinta, y ya está.
+ */
+const SANE = /* glsl */ `
+{
+	float xenxoSum = gl_FragColor.r + gl_FragColor.g + gl_FragColor.b + gl_FragColor.a;
+	if ( isnan( xenxoSum ) || isinf( xenxoSum ) || ! ( abs( xenxoSum ) < 60000.0 ) ) gl_FragColor = vec4( 0.0 );
+}
+`;
+
+/**
+ * La bruma de los materiales de Three.js, igual por los dos caminos (ver arriba), y nada que no sea un
+ * número en lo que sale de ellos (`SANE`; los shaders propios, que acaban en `colorspace_fragment`,
+ * también). Una vez, antes de que se compile ningún material.
  */
 export function patchFog() {
   if (patched) return;
   patched = true;
+  THREE.ShaderChunk.colorspace_fragment += SANE;
   THREE.ShaderChunk.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
 	float xenxoAir = 0.0;
@@ -75,6 +89,7 @@ export function patchFog() {
 		// xenxo (city-air.ts): con fogNear negativo es el aire de la ciudad de alrededor de un distrito, exponencial (su espesor por metro es -fogNear).
 		if ( fogNear < 0.0 ) { fogFactor = 1.0 - exp( fogNear * vFogDepth ); xenxoAir = 1.0; }
 	#endif
+	fogFactor = clamp( fogFactor, 0.0, 1.0 );
 	// xenxo (display.ts): en el búfer lineal del post-proceso, la bruma clara (y ese aire, siempre) se mezcla como en la pantalla.
 	float xenxoBright = linearToOutputTexel( vec4( 0.5, 0.5, 0.5, 1.0 ) ).r < 0.6 ? max( xenxoAir, smoothstep( 0.08, 0.3, dot( fogColor, vec3( 0.2126, 0.7152, 0.0722 ) ) ) ) : 0.0;
 	if ( xenxoBright > 0.0 ) {
@@ -84,5 +99,5 @@ export function patchFog() {
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
 	}
 #endif
-`;
+${SANE}`;
 }

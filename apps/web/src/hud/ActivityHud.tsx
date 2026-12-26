@@ -157,7 +157,8 @@ export function ActivityHud({ onSignup }: { onSignup: () => void }) {
   const askSignup = !accountToken() && (toast?.kind === "guest" || (toast?.kind === "tiles" && toast.state === "won"));
   if (!text && !a.race && !roundText && !grid) return null;
   return (
-    <div className="pointer-events-none absolute left-1/2 top-20 flex -translate-x-1/2 flex-col items-center gap-2">
+    // En un móvil de pie, por debajo de «Qué hacer aquí» y «Primeros pasos», que le quedaban encima.
+    <div className="pointer-events-none absolute inset-x-4 top-[calc(max(1rem,env(safe-area-inset-top))+8.9rem)] flex flex-col items-center gap-2 sm:top-20">
       {a.race && <div className={`${box} display px-4 py-1.5 text-2xl tabular-nums text-neon`}>{formatRaceTime(Math.max(0, now - a.race.t0))}</div>}
       {grid && <RoundPanel r={grid} onSignup={onSignup} />}
       {roundText && <div className={`${box} display px-4 py-1.5 text-lg tabular-nums text-neon`}>{roundText}</div>}
