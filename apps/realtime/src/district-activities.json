@@ -3190,11 +3190,11 @@
           "en": "4 · THE TOY ROOM\nHARD"
         },
         "p": [
-          30.55,
+          32.0,
           122.5,
-          -83.0
+          -81.55
         ],
-        "yaw": 270,
+        "yaw": 0,
         "size": 0.28,
         "width": 2.8,
         "max_distance": 26,
@@ -3207,11 +3207,11 @@
           "en": "5 · THE ROOFTOP\nTRYHARD"
         },
         "p": [
-          33.45,
+          32.0,
           162.5,
-          -83.0
+          -84.45
         ],
-        "yaw": 90,
+        "yaw": 180,
         "size": 0.28,
         "width": 2.8,
         "max_distance": 26,
@@ -3241,11 +3241,11 @@
           "en": "The steam lifts you."
         },
         "p": [
-          37.17,
+          37.0,
           62.7,
-          -86.78
+          -86.99
         ],
-        "yaw": 173.1,
+        "yaw": 175.4,
         "size": 0.2,
         "width": 2.6,
         "max_distance": 17,
@@ -3258,11 +3258,11 @@
           "en": "Jump next to the painting and run along it."
         },
         "p": [
-          27.08,
+          26.65,
           85.8,
-          -87.1
+          -86.51
         ],
-        "yaw": 149.5,
+        "yaw": 156.1,
         "size": 0.2,
         "width": 2.6,
         "max_distance": 17,
@@ -3275,11 +3275,11 @@
           "en": "Jump for the cable."
         },
         "p": [
-          26.58,
-          106.9,
-          -79.59
+          31.88,
+          108.1,
+          -76.6
         ],
-        "yaw": 297.9,
+        "yaw": 354.7,
         "size": 0.2,
         "width": 2.6,
         "max_distance": 17,
@@ -3292,11 +3292,28 @@
           "en": "Hop on the moving train."
         },
         "p": [
-          26.79,
+          27.27,
           135.8,
-          -86.72
+          -78.69
         ],
-        "yaw": 234.5,
+        "yaw": 312.4,
+        "size": 0.2,
+        "width": 2.6,
+        "max_distance": 17,
+        "style": "sign",
+        "trastorre": true
+      },
+      {
+        "text": {
+          "es": "Si sopla, agáchate o espera.",
+          "en": "When it blows, crouch or wait."
+        },
+        "p": [
+          27.3,
+          164.4,
+          -87.34
+        ],
+        "yaw": 154.2,
         "size": 0.2,
         "width": 2.6,
         "max_distance": 17,
@@ -3309,11 +3326,11 @@
           "en": "Wall to wall."
         },
         "p": [
-          34.89,
+          37.85,
           169.0,
-          -77.29
+          -85.59
         ],
-        "yaw": 353.0,
+        "yaw": 78.5,
         "size": 0.2,
         "width": 2.6,
         "max_distance": 17,
@@ -3725,9 +3742,9 @@
       },
       {
         "p": [
-          30.72,
+          30.83,
           83.0,
-          -80.73
+          -80.68
         ],
         "color": "#ffc83d",
         "intensity": 2.6,
@@ -3736,9 +3753,9 @@
       },
       {
         "p": [
-          30.51,
+          33.35,
           123.0,
-          -80.87
+          -80.78
         ],
         "color": "#ff8a3d",
         "intensity": 2.6,
@@ -3747,9 +3764,9 @@
       },
       {
         "p": [
-          34.59,
+          32.88,
           163.0,
-          -82.74
+          -85.45
         ],
         "color": "#ff3d81",
         "intensity": 2.6,
@@ -3758,9 +3775,9 @@
       },
       {
         "p": [
-          34.56,
+          30.09,
           203.0,
-          -83.45
+          -84.76
         ],
         "color": "#ffe2b0",
         "intensity": 2.6,

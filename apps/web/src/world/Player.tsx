@@ -40,7 +40,7 @@ import { cineCamera } from "./cine/camera";
 import { chatSay, SAY_OVER, sayFromChat } from "./people/say-chat";
 import { ringHint } from "./people/ring";
 import { gadgetFx, gadgetsAfter, gadgetsBefore, gadgetsHere, resetGadgets, ride } from "./gadgets/physics";
-import { climbFrame, climbReach, climbView } from "./gadgets/climb";
+import { climbAside, climbFar, climbFrame, climbReach, climbTurn, climbView } from "./gadgets/climb";
 import { drawMoved } from "./gadgets/moved";
 import { cine } from "./cine/state";
 
@@ -372,6 +372,8 @@ export function Player({ active }: { active: boolean }) {
 
       if (active) {
         l.yaw += input.yawDelta;
+        // Subiendo una torre, la cámara da la vuelta con uno (en tercera persona, y salvo que la mueva él).
+        if (!fp && !calm && controls.climbCam && drive.phase === "none") l.yaw += climbTurn(body, pk, dt, input.yawDelta !== 0, l.yaw);
         l.pitch = THREE.MathUtils.clamp(l.pitch + input.pitchDelta, fp ? -1.35 : -0.9, fp ? 1.35 : 0.5);
         input.yawDelta = 0;
         input.pitchDelta = 0;
@@ -617,7 +619,7 @@ export function Player({ active }: { active: boolean }) {
           // pared se interpone.
           // Cayendo de muy alto en una torre, la cámara se pone encima y mira abajo: se ve dónde se va a dar.
           const down = calm ? 0 : climbView.fall;
-          const dist = c3.dist * (1 + 0.45 * down);
+          const dist = c3.dist * (1 + 0.45 * down) * climbFar((cam as THREE.PerspectiveCamera).aspect || 1);
           const pitch = l.pitch + (-1.2 - l.pitch) * down;
           _camTarget.set(body.x, 1.45 + c3.y, body.z);
           _camWant.set(
@@ -625,6 +627,7 @@ export function Player({ active }: { active: boolean }) {
             _camTarget.y + 0.55 * Math.min(1, dist / CAM_DIST) * (1 - down) - Math.sin(pitch) * dist,
             _camTarget.z + Math.cos(l.yaw) * dist * Math.cos(pitch),
           );
+          if (world.parkour && pk.fluid) climbAside(pk, _camWant, dt);
           // (Y no se le echa encima cada vez que pasa junto a algo.)
           const reach = down > 0.3 ? 1 : cameraReach(_camTarget.x, _camTarget.y, _camTarget.z, _camWant.x, _camWant.y, _camWant.z, true);
           // Acercarse al instante (no atravesar), alejarse con suavidad. En una torre, sin tirones (gadgets/climb.ts).

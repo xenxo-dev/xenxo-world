@@ -15,7 +15,7 @@
 import { BounceV1, ClimbV1, ColliderV1, CrumbleV1, gustAt, moverAt, moverRest, MoverV1, TransformV1, WindV1, type Entity, type GustDef, type MoverAt, type MoverDef } from "@xenxo/protocol";
 import { world } from "../../net/world-store";
 import { movingBoxes, setSolidGone, tickMovers, type MovingBox } from "../collision";
-import { BODY_RADIUS, surface, type Body } from "../locomotion";
+import { BODY_RADIUS, GRAVITY, surface, type Body } from "../locomotion";
 import type { Parkour } from "../parkour/moves";
 import { linePoint } from "./lines";
 
@@ -156,6 +156,7 @@ function refresh() {
   }
   surface.land = pads.length ? landOn : null;
   surface.wind = airs.length || push.until > 0 ? windOn : null;
+  surface.tube = airs.length ? tubeStep : null;
 }
 
 /** ¿Está (x, z) en ese sitio, con un margen `m`? */
@@ -271,6 +272,87 @@ function landOn(b: Body, v: number, ground: number): number {
 /** Una racha que le han echado a quien juega (las trastadas): hacia dónde (m/s) y hasta cuándo (ms). */
 export const push = { x: 0, y: 0, z: 0, until: 0 };
 
+/* --- Un chorro que sube (el vapor, los ventiladores): lleva a quien entra en él --- */
+
+/** Lo que se manda dentro (parte de lo que se pide, y a qué ritmo, 1/s) y cuánto tira hacia su centro a quien no pide nada (1/s y m/s). */
+const TUBE_WANT = 0.4;
+const TUBE_AIR = 9;
+const TUBE_IN = 3;
+const TUBE_IN_MAX = 2.5;
+/** Hasta dónde se llega de lado (m antes del borde) y lo alto que se queda flotando, por debajo de lo más alto (m). */
+const TUBE_EDGE = 0.35;
+const TUBE_FLOAT = 0.3;
+/** Desde cuánto por debajo de lo alto (m) se sale lanzado al empujar hacia un lado, y con qué velocidad (m/s: de lado como poco y hacia arriba). */
+const TUBE_TOP = 1.5;
+const TUBE_OUT = 6.4;
+const TUBE_UP = 6.5;
+/** Cuánto hay que empujar (s): quien suelta y empuja, ya; quien no ha soltado desde que entró, algo más (que le dé tiempo a mirar). */
+const TUBE_PUSH = 0.08;
+const TUBE_HELD = 0.45;
+/** Recién lanzado, el chorro no lo vuelve a coger (ms). */
+const TUBE_FREE_MS = 700;
+/** Desde qué velocidad hacia arriba (m/s) es un chorro que lleva. */
+const JET_MIN = 4;
+let jet: Air | null = null;
+const tube = { id: "", fresh: false, push: 0, y: 0, freeUntil: 0 };
+
+/**
+ * Dentro de uno, en el aire. Entrando a la carrera se salía por el otro lado antes de haber subido un metro (en
+ * el aire se frena poco y miden dos y medio): aquí se frena en seco, sin tocar nada se va al centro, por los
+ * lados no se sale hasta arriba y arriba se flota. Al empujar hacia un lado, sale lanzado hacia allí.
+ */
+function tubeStep(b: Body, wantX: number, wantZ: number, h: number): boolean {
+  const a = jet;
+  if (nowMs < tube.freeUntil) {
+    // Ya lanzado: vuela como si no hubiera chorro.
+    b.vx += (wantX - b.vx) * Math.min(1, (b.air ?? 2) * h);
+    b.vz += (wantZ - b.vz) * Math.min(1, (b.air ?? 2) * h);
+    b.vy -= GRAVITY * h;
+    return true;
+  }
+  if (!a) return false;
+  if (tube.id !== a.id || Math.abs(b.y - tube.y) > 3) {
+    tube.id = a.id;
+    tube.fresh = false;
+    tube.push = 0;
+  }
+  tube.y = b.y;
+  const want = Math.hypot(wantX, wantZ);
+  const top = a.y + a.hy;
+  if (want < 1) tube.fresh = true;
+  if (want > 2 && b.y > top - TUBE_TOP) {
+    tube.push += h;
+    if (tube.push >= (tube.fresh ? TUBE_PUSH : TUBE_HELD)) {
+      const v = Math.max(want, TUBE_OUT);
+      b.vx = (wantX / want) * v;
+      b.vz = (wantZ / want) * v;
+      b.vy = Math.max(b.vy, TUBE_UP);
+      tube.freeUntil = nowMs + TUBE_FREE_MS;
+      tube.id = "";
+      return true;
+    }
+  } else tube.push = 0;
+  // De lado, en sus ejes: lo que se pide a medias o, sin pedir nada, al centro; en los bordes, hacia dentro.
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const lx = dx * a.c - dz * a.s, lz = dx * a.s + dz * a.c;
+  const wx = want > 1 ? (wantX * a.c - wantZ * a.s) * TUBE_WANT : Math.max(-TUBE_IN_MAX, Math.min(TUBE_IN_MAX, -lx * TUBE_IN));
+  const wz = want > 1 ? (wantX * a.s + wantZ * a.c) * TUBE_WANT : Math.max(-TUBE_IN_MAX, Math.min(TUBE_IN_MAX, -lz * TUBE_IN));
+  let vx = b.vx * a.c - b.vz * a.s, vz = b.vx * a.s + b.vz * a.c;
+  const k = Math.min(1, TUBE_AIR * h);
+  vx += (wx - vx) * k;
+  vz += (wz - vz) * k;
+  const ex = Math.max(0, a.hx - TUBE_EDGE), ez = Math.max(0, a.hz - TUBE_EDGE);
+  if (Math.abs(lx) > ex) vx = Math.sign(lx) * Math.min(Math.sign(lx) * vx, (ex - Math.abs(lx)) * 8);
+  if (Math.abs(lz) > ez) vz = Math.sign(lz) * Math.min(Math.sign(lz) * vz, (ez - Math.abs(lz)) * 8);
+  b.vx = vx * a.c + vz * a.s;
+  b.vz = -vx * a.s + vz * a.c;
+  // Hacia arriba, a su velocidad; llegando a lo alto, cada vez más despacio, hasta quedarse flotando.
+  const left = top - TUBE_FLOAT - b.y;
+  const up = a.vy * Math.max(-0.4, Math.min(1, left / 1.2));
+  b.vy += (up - b.vy) * Math.min(1, (left < 1.2 ? 9 : 4) * h);
+  return true;
+}
+
 let nowMs = 0;
 let stepped = 0;
 /** La hora con la que se ha movido el cuerpo en esta imagen; si no se ha movido, la de ahora (lo que se dibuja: moved.ts). */
@@ -282,11 +364,13 @@ const _w = { x: 0, y: 0, z: 0 };
 function windOn(b: Body) {
   let any = false;
   _w.x = _w.y = _w.z = 0;
+  jet = null;
   for (const a of airs) {
     if (b.y + 0.9 < a.y - a.hy || b.y > a.y + a.hy || !over(a, b.x, b.z, 0)) continue;
     const k = gustAt(a.gust, nowMs);
     if (k <= 0) continue;
     any = true;
+    if (a.vy > JET_MIN && !a.gust) jet = a;
     _w.x += a.vx * k;
     _w.y += a.vy * k;
     _w.z += a.vz * k;
@@ -596,6 +680,8 @@ export function resetGadgets() {
   hitUntil = 0;
   riding = false;
   ride.id = "";
+  tube.id = "";
+  tube.push = tube.freeUntil = 0;
 }
 
 /** ¿Hay algo de esto en el lugar? (Sin nada, ni se mira.) */

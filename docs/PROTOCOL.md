@@ -897,14 +897,18 @@ siempre, con los topes de siempre.
   cosa **ahora**, aunque su pose sea de hace un momento.
 - **`bounce@1`**: con el salto pulsado justo al caer se sube algo más (×1,1). Con `up` 0 y solo `keep`, un
   colchón: devuelve una parte cada vez menor.
-- **`wind@1`**: `v` es la velocidad del aire, y el cuerpo tiende a ella: hacia arriba levanta hasta salir por
-  lo alto de la caja; de lado arrastra (agachado o colgado, casi nada). `gust`: sopla `on` s cada `every` s.
+- **`wind@1`**: `v` es la velocidad del aire. De lado arrastra (agachado o colgado, casi nada). Hacia arriba es
+  un chorro que coge a quien entra, venga como venga: lo frena, lo lleva a su mitad y lo sube sin soltarlo por
+  los lados; arriba se queda flotando hasta que empuja hacia algún sitio, y sale despedido hacia allí. `gust`:
+  sopla `on` s cada `every` s; la web pone al lado una manga de viento que se levanta un poco antes.
 - **`crumble@1`**: para cada cual, la suya (se cae la de quien la pisa, no la de los demás).
 - **`zipline@1`**: se coge saltando hacia el cable y se suelta con el salto, agachándose o al final. La pose
   lleva `pk_zip`.
 - **`climb@1`.** Dentro de su cilindro el parkour va **fluido** (solo en el cliente): encadenar saltos da
   ritmo (hasta 1,3 m/s más), los cantos se agarran también cayendo de lado, una caída no tira al suelo
-  (se aterriza rodando) y las demás personas no son sólidas. `stages[].at` es donde deja el **montacargas**, que devuelve a cada persona al
+  (se aterriza rodando), las demás personas no son sólidas y los movimientos no piden apuntar fino (correr por
+  una pared, rebotar entre dos, ir por algo estrecho, parar antes de un borde). La cámara da la vuelta a la
+  torre con quien sube (se puede quitar). `stages[].at` es donde deja el **montacargas**, que devuelve a cada persona al
   escenario más alto al que haya llegado (lo recuerda su navegador): es un salto, como cualquier otro.
 - **Los metros** los cuenta el servidor con las poses, solo a las cuentas: desde el suelo (menos de 2 m),
   sin saltos (con el montacargas o un enlace no cuenta hasta volver a salir de abajo), lo que se aguanta casi

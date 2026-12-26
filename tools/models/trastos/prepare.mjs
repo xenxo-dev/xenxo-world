@@ -173,16 +173,19 @@ function atLevel(t, level) {
 
 /* --- Los dibujos de los cuadros y la valla (arte/), en su sitio --- */
 
-/** Marco que tapa cada dibujo por los bordes (m), como en trastorre_forja.py. */
-const ART = { painting1: { file: "cuadro1.svg", rim: 0.4, back: 0.025 }, painting2: { file: "cuadro2.svg", rim: 0.4, back: 0.025 }, billboard: { file: "valla.svg", rim: 0.15, back: -0.025 } };
+/** Marco que tapa cada dibujo por los bordes (m), como en trastorre_forja.py, y, si la pared es más apaisada que él, por dónde se recorta (0: solo por abajo; 1: solo por arriba). */
+const ART = { painting1: { file: "cuadro1.svg", rim: 0.4, back: 0.025, crop: 0.6 }, painting2: { file: "cuadro2.svg", rim: 0.4, back: 0.025, crop: 0.35 }, billboard: { file: "valla.svg", rim: 0.15, back: -0.025, crop: 0.5 } };
 async function art(w) {
   const a = ART[w.look];
   const name = `arte/${w.look}`;
   if (!loaded.has(name)) {
-    const image = new Uint8Array(await sharp(join(here, "arte", a.file)).png().toBuffer());
+    const svg = sharp(join(here, "arte", a.file));
+    const { width, height } = await svg.metadata();
+    const image = new Uint8Array(await svg.png().toBuffer());
     const [L, H, D] = w.size;
     const x = L / 2 - a.rim, y0 = a.rim, y1 = H - a.rim, z = D / 2 - a.back;
-    const part = { name, image, ao: null, factor: [1, 1, 1, 1], pos: Float32Array.from([-x, y0, z, x, y0, z, x, y1, z, -x, y1, z]), nor: Float32Array.from([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), uv: Float32Array.from([0, 1, 1, 1, 1, 0, 0, 0]), idx: Uint32Array.from([0, 1, 2, 0, 2, 3]) };
+    const keep = Math.min(1, width / height / ((2 * x) / (y1 - y0))), v0 = (1 - keep) * a.crop, v1 = v0 + keep;
+    const part = { name, image, ao: null, factor: [1, 1, 1, 1], pos: Float32Array.from([-x, y0, z, x, y0, z, x, y1, z, -x, y1, z]), nor: Float32Array.from([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), uv: Float32Array.from([0, v1, 1, v1, 1, v0, 0, v0]), idx: Uint32Array.from([0, 1, 2, 0, 2, 3]) };
     loaded.set(name, { name, spec: { tris: [2, 2, 2] }, dim: [L, H, D], parts: [part] });
   }
   return { model: name, scale: 1, yaw: w.yaw, x: w.x - AX, y: w.y, z: w.z - AZ };
@@ -324,7 +327,7 @@ async function write(folder, file, bins, image, quality) {
 
 /** Un modelo con varios trastos: `list`, sus copias. */
 async function build(name, list, levels, what) {
-  if (ONLY && !name.includes(ONLY)) return;
+  if (ONLY && !ONLY.split(",").some((o) => name.includes(o))) return;
   const items = new Map();
   for (const it of list) {
     const t = await load(it.model);

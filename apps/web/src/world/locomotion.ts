@@ -75,7 +75,12 @@ export interface Body {
 export const surface: {
   land: ((b: Body, v: number, ground: number) => number) | null;
   wind: ((b: Body) => { x: number; y: number; z: number } | null) | null;
-} = { land: null, wind: null };
+  /**
+   * Dentro de un chorro que sube, en el aire: pone la velocidad del cuerpo en este subpaso (h s, queriendo
+   * ir a wantX, wantZ) y devuelve true; o false, y se vuela como siempre.
+   */
+  tube: ((b: Body, wantX: number, wantZ: number, h: number) => boolean) | null;
+} = { land: null, wind: null, tube: null };
 /** El viento de lado: cuánto arrastra en el suelo (parte de su velocidad), agachado, y cuánto empuja en el aire (1/s). */
 const WIND_GROUND = 0.45;
 const WIND_LOW = 0.1;
@@ -169,15 +174,18 @@ function substep(b: Body, wantX: number, wantZ: number, h: number, min: number, 
     wantX += wind.x * g;
     wantZ += wind.z * g;
   }
-  // Horizontal: acercarse a la velocidad pedida (más rápido al frenar; poco en el aire).
-  const wanting = wantX * wantX + wantZ * wantZ > 1e-4;
-  const k = b.grounded ? (wanting ? ACCEL : BRAKE) : (b.air ?? AIR);
-  const a = Math.min(1, k * h);
-  b.vx += (wantX - b.vx) * a;
-  b.vz += (wantZ - b.vz) * a;
-  if (wind && !b.grounded) {
-    b.vx += wind.x * WIND_AIR * h;
-    b.vz += wind.z * WIND_AIR * h;
+  const tube = wind !== null && wind.y > 0 && !b.grounded && surface.tube !== null && surface.tube(b, wantX, wantZ, h);
+  if (!tube) {
+    // Horizontal: acercarse a la velocidad pedida (más rápido al frenar; poco en el aire).
+    const wanting = wantX * wantX + wantZ * wantZ > 1e-4;
+    const k = b.grounded ? (wanting ? ACCEL : BRAKE) : (b.air ?? AIR);
+    const a = Math.min(1, k * h);
+    b.vx += (wantX - b.vx) * a;
+    b.vz += (wantZ - b.vz) * a;
+    if (wind && !b.grounded) {
+      b.vx += wind.x * WIND_AIR * h;
+      b.vz += wind.z * WIND_AIR * h;
+    }
   }
 
   const px = b.x;
@@ -228,7 +236,9 @@ function substep(b: Body, wantX: number, wantZ: number, h: number, min: number, 
   }
   if (!b.grounded) {
     b.airTime += h;
-    if (wind && wind.y > 0) b.vy += (wind.y - b.vy) * Math.min(1, WIND_LIFT * h);
+    if (tube) {
+      // La lleva el chorro.
+    } else if (wind && wind.y > 0) b.vy += (wind.y - b.vy) * Math.min(1, WIND_LIFT * h);
     else b.vy = Math.max(-TERMINAL, b.vy - GRAVITY * h);
     b.y += b.vy * h;
     if (b.vy > 0) {

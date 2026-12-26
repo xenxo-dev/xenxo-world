@@ -27,6 +27,18 @@
  * más lejos), subirse a un borde y trepar van más deprisa y no te frenan, colgado basta con seguir
  * hacia delante, se rueda al caer de cualquier altura y se sale de la voltereta saltando.
  *
+ * Y perdona **el pulso de una persona** (test/climb.mts la juega con retraso, a toques de tecla y sin
+ * apuntar fino: con reflejos de robot todo parecía fácil y a la gente no le salía):
+ * - Por una pared se corre saltando hacia ella de cualquier manera (`tryFluidRun`: se busca un poco más
+ *   lejos y por delante, y a quien iba a darse con su canto se le aparta); el salto sale hacia delante, y
+ *   hacia fuera solo si se tira hacia fuera (`wallLeap`), también justo después de acabarse la pared.
+ * - Entre dos paredes se rebota pulsando antes, al tocar o después, y con el joystick empujado hacia donde
+ *   sea: tras cada rebote no se vuelve a la misma pared durante un momento (`kickLock`).
+ * - Por lo estrecho la carrera se endereza sola hacia su mitad (`beamSteer`) y, al caer en ello, se frena
+ *   de lado (`steady`). Y soltar es pararse: no se resbala por un borde (`stopShort`).
+ * - A quien va a quedarse a un palmo de un sitio se le lleva hasta él (`landHelp`): medio metro como mucho,
+ *   y solo si no iba a caer ya en algo parecido.
+ *
  * Lo que se guía (saltar vallas, subir, trepar desde colgado) comprueba antes con las sondas de
  * world/collision.ts que hay sitio para todo el recorrido, y lo hace por una curva: la de subir sale
  * de la captura de movimiento (ClimbUp_1m de la Universal Animation Library 2, CC0), estirada a la
@@ -35,7 +47,7 @@
  * Sin objetos nuevos por frame: el estado vive en `Parkour` y las sondas, en objetos de módulo. Sin
  * nada del navegador: se prueba en Node (test/parkour.mts).
  */
-import { floorAt, groundHeight, ceilingHeight, probeWall, solidColumn, wallHit } from "../collision";
+import { beam, beamUnder, ceilingHeight, floorAt, groundHeight, probeWall, solidColumn, wallHit } from "../collision";
 import { BODY_HEIGHT, BODY_RADIUS, GRAVITY, JUMP_V, requestJump, STEP_UP, stepBody, type Body } from "../locomotion";
 import { linePoint, zipLines, type Line } from "../gadgets/lines";
 
@@ -102,9 +114,50 @@ const SKIM = [0.65, -0.65, 1.25, -1.25];
 /** Hasta cuándo, tras saltar, se puede subir por una pared a la que se llega de frente (s). */
 const FLUID_WALL_S = 0.8;
 /** El cuerpo en el aire y los márgenes del salto (locomotion.ts). */
-const FLUID_AIR = 3.2;
+const FLUID_AIR = 5.5;
 const FLUID_COYOTE = 0.16;
 const FLUID_BUFFER = 0.2;
+/**
+ * Correr por una pared: a qué distancia de su cara (m) se coge y hasta con cuánto de lado (coseno entre
+ * la carrera y la normal: yendo hacia ella y apartándose), lo que tiene que seguir por delante (un armario
+ * junto al que se salta no es una pared por la que correr) y a cuánto se arrima (m/s).
+ */
+const FLUID_RUN_REACH = 0.8;
+const FLUID_RUN_INTO = 0.8;
+const FLUID_RUN_AWAY = 0.3;
+const FLUID_RUN_AHEAD = 3;
+const FLUID_RUN_PULL = 5;
+/** Lo que empieza a buscarse la pared por delante, y cuánto se corrige a quien iba a darse con su canto (m). */
+const FLUID_RUN_LEAD = 0.55;
+const FLUID_RUN_NUDGE = 0.45;
+/** Rebotes: lo que se tarda en poder volver hacia la pared (s) y los márgenes para pulsar: antes de tocarla y después de dejarla (s). */
+const FLUID_KICK_LOCK = 0.3;
+const FLUID_KICK_V = 4.3;
+const FLUID_KICK_BUFFER = 0.2;
+const FLUID_WALL_COYOTE = 0.25;
+/** Lo estrecho (m de ancho) por lo que se va en línea sin caerse por los lados, y a cuánto endereza (rad como mucho). */
+const FLUID_BEAM = 1.0;
+const FLUID_BEAM_TURN = 0.75;
+/** Al caer en ello, lo que se tarda en poder volver a ir de lado (s) y a qué ritmo se vuelve a su mitad (1/s). */
+const FLUID_BEAM_CATCH = 0.3;
+const FLUID_BEAM_IN = 7;
+/** Al soltar, a qué ritmo se para antes de un borde (1/s) y a cuánto de él (m). */
+const FLUID_STOP = 14;
+const FLUID_STOP_AT = 0.05;
+/** Al acabar de subirse a algo: lo que tiene que seguir por delante (m) para salir corriendo. */
+const FLUID_OUT_ROOM = 1;
+/**
+ * Caer donde se iba a caer: a quien se va a quedar a un palmo de un sitio se le lleva hasta él. Hasta cuánto
+ * se corrige (m) y a qué velocidad como mucho (m/s), cuánto se mira por delante (s, a pasos de) y cada cuánto.
+ */
+const FLUID_HELP = [0.25, 0.5];
+const FLUID_HELP_V = 1.8;
+const FLUID_HELP_S = 0.8;
+const FLUID_HELP_STEP = 0.08;
+const FLUID_HELP_EVERY = 0.05;
+/** Lo que se cae sin buscar nada mejor (m) y cuánto más alto tiene que quedar lo otro para llevarlo allí (m). */
+const FLUID_HELP_DROP = 1.6;
+const FLUID_HELP_GAIN = 1;
 
 /* --- Tirolina --- */
 /** Del cable a los pies, colgado (m): los brazos estirados y la percha. */
@@ -112,6 +165,8 @@ export const ZIP_DROP = 2.2;
 /** Cuánto acelera (m/s²) y con qué velocidad se arranca como poco. */
 const ZIP_ACCEL = 7;
 const ZIP_START = 4;
+/** Recién cogida, el salto aún no la suelta (s). */
+const ZIP_HOLD = 0.4;
 
 export type PkMove = "none" | "vault" | "mantle" | "hang" | "climb" | "wallrun" | "wallup" | "slide" | "slideup" | "crouch" | "roll" | "land" | "zip";
 
@@ -215,6 +270,22 @@ export interface Parkour {
   flow: number;
   /** Salto pedido en plena voltereta: se da al poder. */
   queued: boolean;
+  /** Recién rebotado: lo que queda (s) sin poder volver hacia la pared, y su normal. */
+  lock: number;
+  lockX: number;
+  lockZ: number;
+  /** Tiempo desde que se pidió un salto en el aire sin nada donde darlo (se da al tocar una pared), o Infinity. */
+  kickAge: number;
+  /** Tiempo desde que se dejó la pared por la que se corría (aún vale el salto), o Infinity. */
+  leftWall: number;
+  /** Corriendo por una pared: ya la tiene al lado (al empezar puede quedar algo por delante). */
+  wallSeen: boolean;
+  /** Recién caído en algo estrecho: lo que queda (s) recuperando el equilibrio. */
+  steady: number;
+  /** En el aire: lo que se le ayuda a llegar (m/s) y cuánto hace que se miró (s). */
+  helpX: number;
+  helpZ: number;
+  helpAge: number;
   /** La tirolina de la que cuelga, cuánto lleva recorrido (m) y a qué velocidad va (m/s). */
   zip: Line | null;
   zs: number;
@@ -231,7 +302,7 @@ export function createParkour(): Parkour {
     emote: null, balance: false,
     wallNx: 0, wallNz: 0, wallD: 0, wallUsed: false, airFx: 0, rollAge: Infinity, noGrab: 0, push: 0, run: 0, shim: 0, kicks: 0,
     fall: "", fallX: 0, fallZ: 0, fallV: 0,
-    fluid: false, flow: 0, queued: false, zip: null, zs: 0, zv: 0,
+    fluid: false, flow: 0, queued: false, lock: 0, lockX: 0, lockZ: 0, kickAge: Infinity, leftWall: Infinity, wallSeen: false, steady: 0, helpX: 0, helpZ: 0, helpAge: Infinity, zip: null, zs: 0, zv: 0,
   };
 }
 
@@ -252,6 +323,8 @@ export function resetParkour(pk: Parkour, b: Body) {
   pk.run = 0;
   pk.flow = 0;
   pk.queued = false;
+  pk.lock = pk.steady = 0;
+  pk.kickAge = pk.leftWall = pk.helpAge = Infinity;
   pk.zip = null;
   b.h = BODY_HEIGHT;
 }
@@ -428,10 +501,14 @@ function tryMantle(pk: Parkour, b: Body, dx: number, dz: number, reach: number, 
   pk.dx = -nx;
   pk.dz = -nz;
   pk.speed = speed > RUN_MIN ? Math.min(speed, pk.fluid ? FLUID_OUT : 3.2) : 0;
+  if (pk.fluid && !roomAhead(tx, tz, top, -nx, -nz)) pk.speed = 0;
   pk.yaw = Math.atan2(nx, nz);
   setEdge(pk, ex, top, ez, nx, nz);
   return true;
 }
+
+/** ¿Sigue habiendo suelo un poco más allá? Quien se sube de lado a una viga no sale corriendo por el otro. */
+const roomAhead = (x: number, z: number, y: number, dx: number, dz: number) => floorAt(x + dx * FLUID_OUT_ROOM, z + dz * FLUID_OUT_ROOM, y + 0.3) > y - 0.5;
 
 /** Colgarse del borde que se tiene delante (desde el aire o subiendo por la pared). */
 function tryHang(pk: Parkour, b: Body, dx: number, dz: number, reach: number): boolean {
@@ -550,6 +627,95 @@ function tryWallRun(pk: Parkour, b: Body, speed: number): boolean {
   return false;
 }
 
+/** ¿Sigue la pared (de los tobillos a por encima de la cabeza) junto a (x, z), que está en su línea? */
+function wallBeside(x: number, y: number, z: number, nx: number, nz: number): boolean {
+  for (const h of [0.35, 1.05, 1.75]) {
+    if (!probeWall(x, y + h, z, -nx, -nz, R + 0.35) || wallHit.nx * nx + wallHit.nz * nz < 0.85) return false;
+  }
+  return true;
+}
+
+/**
+ * Correr por una pared en una torre: lo mismo, sin apuntar fino. Se coge viniendo algo más lejos o más de
+ * lado y buscándola también un poco por delante (puede empezar pasado el borde), y a quien iba a darse con
+ * su canto se le aparta lo justo. A cambio, tiene que seguir un buen rato: un armario no es una pared.
+ */
+function tryFluidRun(pk: Parkour, b: Body, speed: number): boolean {
+  if (speed < WALLRUN_MIN || b.vy < -6) return false;
+  const fx = b.vx / speed;
+  const fz = b.vz / speed;
+  for (const side of [1, -1]) {
+    const sx = -fz * side;
+    const sz = fx * side;
+    for (const lead of [0, FLUID_RUN_LEAD]) {
+      // Desde el otro lado del cuerpo: así se ve su cara también cuando se va hacia su canto.
+      const ox = b.x + fx * lead - sx * 0.6;
+      const oz = b.z + fz * lead - sz * 0.6;
+      if (!probeWall(ox, b.y + 1.05, oz, sx, sz, 0.6 + R + FLUID_RUN_REACH)) continue;
+      const nx = wallHit.nx;
+      const nz = wallHit.nz;
+      const into = -(fx * nx + fz * nz);
+      if (into > FLUID_RUN_INTO || into < -FLUID_RUN_AWAY) continue;
+      // La línea por la que se corre (pegado a la cara) y a cuánto se está de ella.
+      const line = (ox + sx * wallHit.d) * nx + (oz + sz * wallHit.d) * nz + R + 0.05;
+      const off = b.x * nx + b.z * nz - line;
+      if (off > FLUID_RUN_REACH || off < -FLUID_RUN_NUDGE) continue;
+      let tx = fx + nx * into;
+      let tz = fz + nz * into;
+      const tl = Math.hypot(tx, tz) || 1;
+      tx /= tl;
+      tz /= tl;
+      const lx = b.x - nx * off;
+      const lz = b.z - nz * off;
+      if (!wallBeside(lx + tx * FLUID_RUN_LEAD, b.y, lz + tz * FLUID_RUN_LEAD, nx, nz) || !wallBeside(lx + tx * FLUID_RUN_AHEAD, b.y, lz + tz * FLUID_RUN_AHEAD, nx, nz)) continue;
+      if (sameWall(pk, nx, nz, lx, lz)) continue;
+      pk.move = "wallrun";
+      pk.t = 0;
+      pk.side = side;
+      pk.nx = nx;
+      pk.nz = nz;
+      pk.dx = tx;
+      pk.dz = tz;
+      pk.speed = Math.max(speed, 5.8);
+      pk.wallSeen = false;
+      b.vy = Math.min(2.8, Math.max(b.vy, 2.2));
+      pk.yaw = Math.atan2(-tx, -tz);
+      useWall(pk, nx, nz, lx, lz);
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Un salto desde la pared por la que se corre (o recién dejada): hacia delante; y hacia fuera, cuanto más se tire hacia fuera. */
+function wallLeap(pk: Parkour, b: Body, inp: ParkourInput) {
+  const w = Math.hypot(inp.wantX, inp.wantZ);
+  const out = w > 0.3 ? Math.max(0, (inp.wantX * pk.wallNx + inp.wantZ * pk.wallNz) / w) : 0;
+  const v = Math.max(pk.speed, 6.2);
+  const side = 1.2 + out * 3.4;
+  b.vx = pk.dx * v + pk.wallNx * side;
+  b.vz = pk.dz * v + pk.wallNz * side;
+  b.vy = JUMP_V;
+  b.grounded = false;
+  b.jumped = true;
+  b.jumpAge = Infinity;
+  kickLock(pk, pk.wallNx, pk.wallNz, 0.2);
+  pk.leftWall = Infinity;
+  pk.kicks++;
+  pk.move = "none";
+  pk.airFx = 0.4;
+  pk.yaw = NaN;
+  pk.lean = pk.pitch = pk.ox = pk.oz = 0;
+}
+
+/** Tras un rebote, un momento sin que el joystick lo devuelva a la pared: quien lo deja empujado hacia ella también llega a la otra. */
+function kickLock(pk: Parkour, nx: number, nz: number, secs: number) {
+  pk.lock = pk.fluid ? secs : 0;
+  pk.lockX = nx;
+  pk.lockZ = nz;
+  pk.kickAge = Infinity;
+}
+
 /** Subir por la pared de frente (dos pasos hacia arriba). */
 function tryWallUp(pk: Parkour, b: Body, dx: number, dz: number, into: number, grounded: boolean): boolean {
   // Desde el aire, solo al final de un salto desde el suelo (no después de rebotar).
@@ -560,6 +726,8 @@ function tryWallUp(pk: Parkour, b: Body, dx: number, dz: number, into: number, g
   const nz = wallHit.nz;
   const d = wallHit.d;
   if (-(nx * dx + nz * dz) < 0.8 || !tallWall(b, dx, dz, reach + 0.1)) return false;
+  // El canto de una pared (un cuadro visto de lado) no es una pared por la que subir.
+  if (pk.fluid && !(probeWall(b.x - nz * 0.22, b.y + 1.0, b.z + nx * 0.22, dx, dz, reach + 0.25) && probeWall(b.x + nz * 0.22, b.y + 1.0, b.z - nx * 0.22, dx, dz, reach + 0.25))) return false;
   if (sameWall(pk, nx, nz, b.x, b.z)) return false;
   pk.move = "wallup";
   pk.t = 0;
@@ -581,7 +749,7 @@ function tryWallUp(pk: Parkour, b: Body, dx: number, dz: number, into: number, g
 
 /** Rebotes seguidos sin pisar suelo (y en una torre): se gana algo de altura entre dos paredes, no se trepa sin fin. */
 const MAX_KICKS = 3;
-const FLUID_KICKS = 4;
+const FLUID_KICKS = 6;
 
 const DIRS8 = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)] as const);
 
@@ -607,13 +775,14 @@ function wallKick(pk: Parkour, b: Body, nx: number, nz: number, keep: number) {
   const along = b.vx * nx + b.vz * nz;
   const tx = (b.vx - nx * along) * keep;
   const tz = (b.vz - nz * along) * keep;
-  b.vx = nx * 4.3 + tx;
-  b.vz = nz * 4.3 + tz;
+  b.vx = nx * FLUID_KICK_V + tx;
+  b.vz = nz * FLUID_KICK_V + tz;
   b.vy = 5.4;
   b.grounded = false;
   b.jumped = true;
   b.jumpAge = Infinity;
   useWall(pk, nx, nz, b.x, b.z);
+  kickLock(pk, nx, nz, FLUID_KICK_LOCK);
   pk.kicks++;
   pk.move = "none";
   pk.airFx = 0.4;
@@ -663,6 +832,9 @@ function parkourOne(pk: Parkour, b: Body, inp: ParkourInput, dt: number, min: nu
   b.buffer = pk.fluid ? FLUID_BUFFER : undefined;
   if (pk.noGrab > 0) pk.noGrab -= dt;
   if (pk.airFx > 0) pk.airFx -= dt;
+  if (pk.lock > 0) pk.lock = b.grounded ? 0 : pk.lock - dt;
+  pk.kickAge = b.grounded ? Infinity : pk.kickAge + dt;
+  pk.leftWall = b.grounded ? Infinity : pk.leftWall + dt;
   if (b.grounded) pk.rollAge = Infinity;
   else if (inp.crouchPressed) pk.rollAge = 0;
   else pk.rollAge += dt;
@@ -680,7 +852,8 @@ function parkourOne(pk: Parkour, b: Body, inp: ParkourInput, dt: number, min: nu
       hang(pk, b, inp, dt);
       break;
     case "wallrun":
-      wallRun(pk, b, dt, min, max);
+      if (pk.fluid) fluidRun(pk, b, inp, dt, min, max);
+      else wallRun(pk, b, dt, min, max);
       break;
     case "wallup":
       wallUp(pk, b, inp, dt);
@@ -805,11 +978,21 @@ function free(pk: Parkour, b: Body, inp: ParkourInput, dt: number, min: number, 
     }
     pk.balance = speed < 4.5 && onBeam(b, dx, dz);
   } else {
+    if (_jumpWanted && pk.leftWall < FLUID_WALL_COYOTE) {
+      // La pared por la que corría se acaba de acabar: aún vale.
+      consumeJump();
+      wallLeap(pk, b, inp);
+      return;
+    }
     if (_jumpWanted && b.airTime > 0.12 && tryWallJump(pk, b)) return consumeJump();
     if (_jumpWanted) {
-      // Recién salido de un borde, salta; en el aire, queda pedido por si se toca suelo enseguida.
+      // Recién salido de un borde, salta; en el aire, queda pedido por si se toca suelo enseguida (y en una torre, o una pared).
+      if (pk.fluid && (b.jumped || b.airTime > FLUID_COYOTE)) pk.kickAge = 0;
       requestJump(b);
       consumeJump();
+    } else if (pk.kickAge < FLUID_KICK_BUFFER && b.airTime > 0.12 && tryWallJump(pk, b)) {
+      b.jumpAge = Infinity;
+      return;
     }
     // Cayendo de alto no: ahí se rueda.
     if (b.vy < -soft(pk)) b.jumpAge = Infinity;
@@ -828,14 +1011,155 @@ function free(pk: Parkour, b: Body, inp: ParkourInput, dt: number, min: number, 
         }
       }
     }
-    if (tryWallRun(pk, b, speed)) return;
+    if (pk.fluid ? pk.lock <= 0 && tryFluidRun(pk, b, speed) : tryWallRun(pk, b, speed)) return;
     const toward = want > 0.3 ? (inp.wantX * dx + inp.wantZ * dz) / want : 0;
     // De frente contra una pared alta, en el aire: arriba por ella (en una torre, también algo después del salto).
     if ((pk.fluid ? b.airTime < FLUID_WALL_S && b.vy > -4 : b.airTime < 0.3) && toward > 0.7 && tryWallUp(pk, b, dx, dz, speed * toward, false)) return;
   }
 
-  stepBody(b, inp.wantX, inp.wantZ, dt, min, max);
+  let wx = inp.wantX;
+  let wz = inp.wantZ;
+  if (pk.steady > 0) pk.steady = b.grounded ? pk.steady - dt : 0;
+  if (pk.steady > 0 && beamUnder(b.x, b.z, R * 0.75, b.y, FLUID_BEAM)) {
+    // Recién caído en una viga: por ella (no de lado, aunque se llegara cruzado) y a su mitad.
+    const along = wx * beam.dx + wz * beam.dz;
+    const back = -beam.off * FLUID_BEAM_IN;
+    wx = beam.dx * along - beam.dz * back;
+    wz = beam.dz * along + beam.dx * back;
+    const v = b.vx * beam.dx + b.vz * beam.dz;
+    b.vx = beam.dx * v - beam.dz * back;
+    b.vz = beam.dz * v + beam.dx * back;
+  } else if (pk.fluid && b.grounded && want > 0.3) {
+    beamSteer(b, wx, wz, want);
+    wx = _st.x;
+    wz = _st.z;
+  } else if (pk.fluid && b.grounded && want < 0.05 && speed > 0.3) {
+    stopShort(b, speed);
+  } else if (pk.lock > 0) {
+    // Recién rebotado: hacia la pared de la que viene no se vuelve, y lo que lleva hacia la otra se mantiene.
+    const n = wx * pk.lockX + wz * pk.lockZ;
+    const keep = Math.max(n, Math.min(FLUID_KICK_V, b.vx * pk.lockX + b.vz * pk.lockZ));
+    wx += pk.lockX * (keep - n);
+    wz += pk.lockZ * (keep - n);
+  } else if (pk.fluid && !b.grounded) {
+    pk.helpAge += dt;
+    if (pk.helpAge > FLUID_HELP_EVERY) landHelp(pk, b, wx, wz);
+    wx += pk.helpX;
+    wz += pk.helpZ;
+  }
+  if (b.grounded) pk.helpAge = Infinity;
+  stepBody(b, wx, wz, dt, min, max);
   if (b.landed > 0) land(pk, b, inp);
+}
+
+const _st = { x: 0, z: 0 };
+/** ¿Se pisa ahí, a la misma altura (más o menos)? */
+const level = (b: Body, x: number, z: number) => Math.abs(floorAt(x, z, b.y + STEP_UP) - b.y) < 0.35;
+
+/**
+ * Por algo estrecho (una viga, un lápiz, el mango de una cuchara) la carrera se endereza sola hacia su
+ * mitad: se va en equilibrio, no se apunta. Mira un poco por delante, a lo ancho; si ahí no hay nada (se
+ * va de lado, a salirse) o es ancho, no toca nada. Deja lo que se pide en `_st`.
+ */
+function beamSteer(b: Body, wx: number, wz: number, w: number) {
+  _st.x = wx;
+  _st.z = wz;
+  const dx = wx / w;
+  const dz = wz / w;
+  const rx = -dz;
+  const rz = dx;
+  const px = b.x + dx * FLUID_RUN_LEAD;
+  const pz = b.z + dz * FLUID_RUN_LEAD;
+  let c = NaN;
+  for (let s = 0; s <= 0.61; s += 0.1) {
+    if (level(b, px + rx * s, pz + rz * s)) c = s;
+    else if (level(b, px - rx * s, pz - rz * s)) c = -s;
+    else continue;
+    break;
+  }
+  if (Number.isNaN(c)) return;
+  let lo = c;
+  let hi = c;
+  while (c - lo < FLUID_BEAM && level(b, px + rx * (lo - 0.1), pz + rz * (lo - 0.1))) lo -= 0.1;
+  while (hi - c < FLUID_BEAM && level(b, px + rx * (hi + 0.1), pz + rz * (hi + 0.1))) hi += 0.1;
+  if (hi - lo > FLUID_BEAM - 0.15) return;
+  const a = Math.atan2((lo + hi) / 2, FLUID_RUN_LEAD);
+  if (Math.abs(a) > FLUID_BEAM_TURN) return;
+  const cs = Math.cos(a) * w;
+  const sn = Math.sin(a) * w;
+  _st.x = dx * cs + rx * sn;
+  _st.z = dz * cs + rz * sn;
+}
+
+/** Soltar es pararse: a quien deja de correr junto a un borde se le frena lo que haga falta para no resbalar por él. */
+function stopShort(b: Body, speed: number) {
+  const ux = b.vx / speed;
+  const uz = b.vz / speed;
+  const slide = speed / FLUID_STOP;
+  // Lo último que se pisa de lo que iba a resbalar (al caer justo en un borde, el suelo empieza un poco más allá).
+  let last = -1;
+  for (let d = 0; d < slide + 0.1; d += 0.1) {
+    if (floorAt(b.x + ux * d, b.z + uz * d, b.y + STEP_UP) > b.y - STEP_UP) last = d;
+  }
+  if (last >= slide) return;
+  const v = Math.max(0, last - FLUID_STOP_AT) * FLUID_STOP;
+  if (speed <= v) return;
+  b.vx = ux * v;
+  b.vz = uz * v;
+}
+
+const HELP_N = Math.ceil(FLUID_HELP_S / FLUID_HELP_STEP);
+const _hx = new Float64Array(HELP_N + 1);
+const _hy = new Float64Array(HELP_N + 1);
+const _hz = new Float64Array(HELP_N + 1);
+
+/** A qué altura se cae siguiendo ese vuelo (apartándose hasta (ox, oz) m de él) y en cuánto (`_when`, s), o -Infinity. */
+let _when = 0;
+function landing(ox: number, oz: number): number {
+  for (let i = 1; i <= HELP_N; i++) {
+    if (_hy[i]! >= _hy[i - 1]!) continue;
+    // Apartarse lleva su tiempo: a la mitad del vuelo, media corrección.
+    const k = Math.min(1, i / (HELP_N * 0.5));
+    const g = floorAt(_hx[i]! + ox * k, _hz[i]! + oz * k, _hy[i - 1]! + 0.05);
+    if (g < _hy[i]! || g <= 0) continue;
+    _when = i * FLUID_HELP_STEP;
+    return g;
+  }
+  return -Infinity;
+}
+
+/** Dónde va a caer quien vuela y, si se queda a un palmo de algo mejor, hacia dónde llevarlo (`helpX`, `helpZ`). */
+function landHelp(pk: Parkour, b: Body, wx: number, wz: number) {
+  pk.helpAge = 0;
+  pk.helpX = pk.helpZ = 0;
+  if (b.vy > 2.5 || b.vy < -13) return;
+  let vx = b.vx, vz = b.vz, vy = b.vy;
+  _hx[0] = b.x;
+  _hy[0] = b.y;
+  _hz[0] = b.z;
+  const k = 1 - Math.exp(-FLUID_AIR * FLUID_HELP_STEP);
+  for (let i = 1; i <= HELP_N; i++) {
+    vx += (wx - vx) * k;
+    vz += (wz - vz) * k;
+    vy -= GRAVITY * FLUID_HELP_STEP;
+    _hx[i] = _hx[i - 1]! + vx * FLUID_HELP_STEP;
+    _hy[i] = _hy[i - 1]! + (vy + GRAVITY * FLUID_HELP_STEP * 0.5) * FLUID_HELP_STEP;
+    _hz[i] = _hz[i - 1]! + vz * FLUID_HELP_STEP;
+  }
+  const base = landing(0, 0);
+  if (base > b.y - FLUID_HELP_DROP) return;
+  let best = base + FLUID_HELP_GAIN;
+  for (const r of FLUID_HELP) {
+    for (const [dx, dz] of DIRS8) {
+      const g = landing(dx * r, dz * r);
+      if (g < best || g < b.y - 4) continue;
+      best = g + 0.01;
+      const v = Math.min(FLUID_HELP_V, (r * 1.25) / _when);
+      pk.helpX = dx * v;
+      pk.helpZ = dz * v;
+    }
+    if (pk.helpX || pk.helpZ) return;
+  }
 }
 
 function consumeJump() {
@@ -848,6 +1172,12 @@ const soft = (pk: Parkour) => (pk.fluid ? FLUID_SOFT : SOFT_LANDING);
 /** Al tocar el suelo: sin golpe hasta ~2,5 m; más alto, rodar si se va deprisa (o se pidió). */
 function land(pk: Parkour, b: Body, inp: ParkourInput) {
   const v = b.landed;
+  if (pk.fluid && b.grounded && beamUnder(b.x, b.z, R * 0.75, b.y, FLUID_BEAM)) {
+    pk.steady = FLUID_BEAM_CATCH;
+    const k = b.vx * beam.dx + b.vz * beam.dz;
+    b.vx = beam.dx * k;
+    b.vz = beam.dz * k;
+  }
   const speed = Math.hypot(b.vx, b.vz);
   if (v <= soft(pk)) {
     b.stun = 0;
@@ -1102,7 +1432,7 @@ function startClimb(pk: Parkour, b: Body): boolean {
   pk.stand = fits(tx, tz, pk.ly, BODY_HEIGHT);
   pk.dx = -pk.nx;
   pk.dz = -pk.nz;
-  pk.speed = pk.fluid ? FLUID_CLIMB_OUT : 0;
+  pk.speed = pk.fluid && roomAhead(tx, tz, pk.ly, -pk.nx, -pk.nz) ? FLUID_CLIMB_OUT : 0;
   pk.push = 0;
   return true;
 }
@@ -1169,6 +1499,8 @@ function zip(pk: Parkour, b: Body, inp: ParkourInput, dt: number) {
   const end = pk.zs >= l.len - 0.4;
   // Algo delante (a la altura del pecho): se suelta antes de comérselo.
   const hit = pk.t > 0.2 && probeWall(b.x, b.y + 1.0, b.z, l.fx, l.fz, R + pk.zv * dt + 0.15);
+  // Quien le da dos veces al salto para cogerla no se suelta con la segunda.
+  if (_jumpWanted && pk.t < ZIP_HOLD) consumeJump();
   if (!end && !hit && !_jumpWanted && !inp.crouchPressed) return;
   const jumped = _jumpWanted;
   consumeJump();
@@ -1249,6 +1581,72 @@ function wallRun(pk: Parkour, b: Body, dt: number, min: number, max: number) {
   }
 }
 
+/** Por la pared, en una torre: se arrima (o se aparta de su canto) a su ritmo, sin dar un salto, y con el salto se sigue hacia delante. */
+function fluidRun(pk: Parkour, b: Body, inp: ParkourInput, dt: number, min: number, max: number) {
+  pk.t += dt;
+  b.airTime += dt;
+  if (_jumpWanted) {
+    consumeJump();
+    wallLeap(pk, b, inp);
+    return;
+  }
+  pk.yaw = Math.atan2(-pk.dx, -pk.dz);
+  pk.lean = 0.4 * -pk.side * Math.min(1, pk.t / 0.14);
+  pk.speed = Math.max(5, pk.speed - 0.4 * dt);
+  b.vy -= GRAVITY * 0.35 * dt;
+  let x = b.x + pk.dx * pk.speed * dt;
+  let z = b.z + pk.dz * pk.speed * dt;
+  // A su línea, junto a la pared: a quien venía hacia el canto, deprisa; a quien venía de lejos, tirando de él.
+  let off = x * pk.nx + z * pk.nz - pk.wallD;
+  const pull = Math.min(Math.abs(off), (off < 0 ? FLUID_RUN_PULL * 2 : FLUID_RUN_PULL) * dt) * Math.sign(off);
+  x -= pk.nx * pull;
+  z -= pk.nz * pull;
+  off -= pull;
+  // Los pies contra la pared, según se llega a ella.
+  const near = Math.max(0, 1 - Math.abs(off) * 3);
+  pk.ox = -pk.nx * 0.27 * near;
+  pk.oz = -pk.nz * 0.27 * near;
+  const lx = x - pk.nx * off;
+  const lz = z - pk.nz * off;
+  let end = pk.t > 1.6 || b.vy < -5;
+  if (probeWall(lx, b.y + 1.05, lz, -pk.nx, -pk.nz, R + 0.4) && wallHit.nx * pk.nx + wallHit.nz * pk.nz > 0.85) {
+    pk.wallSeen = true;
+    if (wallHit.nx * pk.nx + wallHit.nz * pk.nz < 0.9999) {
+      // La pared gira un poco: con ella.
+      pk.nx = wallHit.nx;
+      pk.nz = wallHit.nz;
+      const along = pk.dx * pk.nx + pk.dz * pk.nz;
+      const tx = pk.dx - pk.nx * along;
+      const tz = pk.dz - pk.nz * along;
+      const tl = Math.hypot(tx, tz) || 1;
+      pk.dx = tx / tl;
+      pk.dz = tz / tl;
+      useWall(pk, pk.nx, pk.nz, lx, lz);
+    }
+  } else if (pk.wallSeen || pk.t > 0.25) end = true;
+  // Algo delante, en su línea: se acaba.
+  if (probeWall(lx, b.y + 1.0, lz, pk.dx, pk.dz, R + pk.speed * dt + 0.05)) end = true;
+  const y1 = b.y + b.vy * dt;
+  if (b.vy > 0 && y1 + b.h > ceilingHeight(b.x, b.z, R * 0.75, b.y + b.h - 0.01)) b.vy = 0;
+  const g = groundHeight(b.x, b.z, R * 0.75, b.y + STEP_UP);
+  if (b.vy <= 0 && y1 <= g) {
+    b.y = g;
+    end = true;
+    b.grounded = true;
+    b.vy = 0;
+  } else b.y = b.vy > 0 ? Math.max(y1, b.y) : y1;
+  b.x = Math.min(max, Math.max(min, x));
+  b.z = Math.min(max, Math.max(min, z));
+  if (end) {
+    b.vx = pk.dx * pk.speed + pk.nx * 0.4;
+    b.vz = pk.dz * pk.speed + pk.nz * 0.4;
+    if (!b.grounded) pk.leftWall = 0;
+    pk.move = "none";
+    pk.yaw = NaN;
+    pk.lean = pk.ox = pk.oz = 0;
+  }
+}
+
 function wallUp(pk: Parkour, b: Body, inp: ParkourInput, dt: number) {
   pk.t += dt;
   b.airTime += dt;
@@ -1263,6 +1661,7 @@ function wallUp(pk: Parkour, b: Body, inp: ParkourInput, dt: number) {
     b.vz = pk.nz * 4.4;
     b.vy = 5.0;
     useWall(pk, pk.nx, pk.nz, b.x, b.z);
+    kickLock(pk, pk.nx, pk.nz, FLUID_KICK_LOCK);
     pk.kicks++;
     pk.move = "none";
     pk.airFx = 0.4;

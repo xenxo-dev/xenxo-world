@@ -117,6 +117,9 @@ export function ControlsSettings() {
         <Toggle id="ctl-invert" checked={c.invertY} onChange={(invertY) => setControls({ invertY })}>
           {t("controls.invertY")}
         </Toggle>
+        <Toggle id="ctl-climbcam" checked={c.climbCam} onChange={(climbCam) => setControls({ climbCam })} hint={t("controls.climbCamHint")}>
+          {t("controls.climbCam")}
+        </Toggle>
       </div>
 
       <div className="mt-5">

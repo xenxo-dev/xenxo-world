@@ -585,6 +585,36 @@ export function groundHeight(x: number, z: number, r: number, maxTop: number): n
   return g;
 }
 
+/** La viga que deja `beamUnder`: hacia dónde va (unidad) y a cuánto de su línea está el punto (m, hacia (−dz, dx)). */
+export const beam = { dx: 0, dz: 1, off: 0 };
+/**
+ * ¿Lo que se pisa en (x, z), a la altura `y`, es estrecho y largo (una caja de menos de `wide` m de ancho y al menos
+ * el doble de larga)? Una viga, un lápiz, un mástil: su línea queda en `beam`.
+ */
+export function beamUnder(x: number, z: number, r: number, y: number, wide: number): boolean {
+  refresh();
+  let found = false;
+  let far = r * r;
+  for (const b of near(x, z)) {
+    if (Math.abs(b.y + b.hy - y) > 0.06) continue;
+    const d = planDist2(b, x, z);
+    if (d > far) continue;
+    const alongX = b.hx > b.hz;
+    const half = alongX ? b.hz : b.hx, long = alongX ? b.hx : b.hz;
+    // Algo ancho debajo de los pies: no es una viga, aunque la haya al lado.
+    if (half * 2 > wide || long < half * 2) {
+      if (d < 1e-6) return false;
+      continue;
+    }
+    far = d;
+    found = true;
+    beam.dx = alongX ? b.c : b.s;
+    beam.dz = alongX ? -b.s : b.c;
+    beam.off = (x - b.x) * -beam.dz + (z - b.z) * beam.dx;
+  }
+  return found;
+}
+
 /** Suelo bajo un punto (un solo rayo en las mallas): para la gente de las ciudades, cada frame. */
 export function floorAt(x: number, z: number, maxTop: number): number {
   refresh();
@@ -599,6 +629,26 @@ export function floorAt(x: number, z: number, maxTop: number): number {
     if (d !== Infinity) g = Math.max(g, maxTop + 0.01 - d);
   }
   return g;
+}
+
+/** Lo que hay justo debajo de un punto (`topUnder`): su altura y la caja, en planta. */
+export const under = { y: 0, x: 0, z: 0, hx: 0, hz: 0, c: 1, s: 0 };
+/** La caja más alta que pase por (x, z) sin llegar a `maxTop`, en `under`; false si debajo solo queda el suelo del lugar. */
+export function topUnder(x: number, z: number, maxTop: number): boolean {
+  refresh();
+  let g = 0;
+  for (const b of near(x, z)) {
+    const top = b.y + b.hy;
+    if (top <= g || top > maxTop || planDist2(b, x, z) > 1e-6) continue;
+    g = under.y = top;
+    under.x = b.x;
+    under.z = b.z;
+    under.hx = b.hx;
+    under.hz = b.hz;
+    under.c = b.c;
+    under.s = b.s;
+  }
+  return g > 0;
 }
 
 /** Techo sobre un círculo: la cara de abajo más baja por encima de `minBottom` (Infinity si no hay). */

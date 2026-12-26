@@ -1,7 +1,9 @@
 /**
  * Lo que se ve y se oye de una torre (§9 undecies), además de sus modelos: el cable de las tirolinas y su
- * manillar, el aire de los ventiladores, el vapor y las rachas, lo que salta al botar o al romperse algo,
- * las estelas al ir deprisa y los sonidos (gadget-audio.ts). Lo que se mueve lo lleva moved.ts.
+ * manillar, el aire de los ventiladores, el vapor y las rachas (con su manga de viento, que avisa), lo que salta
+ * al botar o al romperse algo,
+ * las estelas al ir deprisa, la sombra que dice dónde se va a caer y los sonidos (gadget-audio.ts). Lo que
+ * se mueve lo lleva moved.ts.
  *
  * Rendimiento: el aire va entero en un shader (instanciado, uno para todo: `FEATURES.airFx`), lo demás sale
  * de unos pocos objetos hechos de antemano y montados con el lugar (se compilan con él: warm.ts), y nada
@@ -10,10 +12,12 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { gustAt, TransformV1, WindV1, type GustDef } from "@xenxo/protocol";
+import { gustAt, gustIn, TransformV1, WindV1, type GustDef } from "@xenxo/protocol";
 import { useWorldVersion, world } from "../../net/world-store";
 import { DISPLAY_GLSL } from "../display";
 import { useGraphics } from "../graphics";
+import { topUnder, under } from "../collision";
+import { view } from "../input";
 import { self } from "../self";
 import { climbing, type ClimbNote } from "./climb";
 import { AirNoise, bonk, bounceSound, crack, creak, stageSound, touchSound } from "./gadget-audio";
@@ -35,6 +39,7 @@ uniform vec3 uHalf;
 uniform vec3 uV;
 uniform float uT;
 uniform float uPuff;
+uniform float uWide;
 varying vec2 vUv;
 varying float vA;
 varying float vSeed;
@@ -46,6 +51,8 @@ void main() {
   // Cada una da vueltas por su caja, a su ritmo.
   vec3 p = mod(aSeed.xyz * 2.0 * uHalf + uV * uT * (0.72 + 0.56 * aSeed.w), 2.0 * uHalf) - uHalf;
   // Por dónde va de su recorrido (0 al entrar, 1 al salir): entra y sale sin dar saltos.
+  // (Las rachas, a la altura de quien pasa: la caja llega más arriba, para el que salta.)
+  if (uWide > 1.5) p.y = p.y * 0.55 - uHalf.y * 0.25;
   vec3 a = abs(dir) * step(0.35, abs(dir));
   float along = clamp(dot(p / uHalf, sign(dir) * a) / max(dot(a, a), 0.01), -1.0, 1.0) * 0.5 + 0.5;
   vA = smoothstep(0.0, 0.18, along) * (1.0 - smoothstep(0.72, 1.0, along));
@@ -61,9 +68,9 @@ void main() {
     // Estelas: a lo largo del aire y de cara a la cámara.
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     vec3 d = normalize((modelViewMatrix * vec4(dir, 0.0)).xyz);
-    vec3 side = normalize(cross(d, normalize(mv.xyz)) + vec3(1e-5));
+    vec3 side = normalize(cross(normalize(mv.xyz), d) + vec3(1e-5));
     float near = clamp(-mv.z / 6.0, 0.25, 1.6);
-    mv.xyz += d * position.y * (0.5 + speed * 0.075) + side * position.x * 0.03 * near;
+    mv.xyz += d * position.y * (0.5 + speed * 0.075) * (0.4 + 0.6 * uWide) + side * position.x * 0.05 * near * uWide;
     // Las que rozan la cámara, fuera.
     vA *= smoothstep(0.5, 1.6, -mv.z);
     gl_Position = projectionMatrix * mv;
@@ -85,19 +92,20 @@ void main() {
     float lumps = sin(d.x * 9.0 + vSeed * 7.0) * sin(d.y * 8.0 - vSeed * 5.0);
     a = pow(max(0.0, 1.0 - r), 1.6) * (0.75 + 0.25 * lumps) * 0.42;
   } else {
-    a = (1.0 - abs(d.x) * 2.0) * sin(vUv.y * 3.14159) * 0.5;
+    a = (1.0 - abs(d.x) * 2.0) * sin(vUv.y * 3.14159) * 0.8;
   }
-  gl_FragColor = vec4(xenxoShown(vec3(0.93, 0.96, 1.0) * uLight), a * vA * uK);
+  gl_FragColor = vec4(xenxoShown(vec3(0.86, 0.96, 1.0) * uLight), a * vA * uK);
   #include <colorspace_fragment>
 }`;
 
 function airMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uHalf: { value: new THREE.Vector3(1, 1, 1) }, uV: { value: new THREE.Vector3(0, 1, 0) }, uT: { value: 0 }, uK: { value: 0 }, uPuff: { value: 0 }, uLight: { value: 1 } },
+    uniforms: { uHalf: { value: new THREE.Vector3(1, 1, 1) }, uV: { value: new THREE.Vector3(0, 1, 0) }, uT: { value: 0 }, uK: { value: 0 }, uPuff: { value: 0 }, uWide: { value: 1 }, uLight: { value: 1 } },
     vertexShader: AIR_VS,
     fragmentShader: AIR_FS,
     transparent: true,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
 }
 
@@ -114,6 +122,124 @@ function airGeometry(n: number) {
   g.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seed, 4));
   g.instanceCount = n;
   return g;
+}
+
+/**
+ * El cuerpo de un chorro hacia arriba: una columna de aire (o de vapor) y unos remolinos que suben por ella.
+ * Con las estelas solas no se veía, de día, dónde había que tirarse. Todo en una malla: una llamada de dibujo.
+ */
+const COLUMN_VS = /* glsl */ `
+attribute vec3 aArc; // x: 0 la columna, 1 un remolino; y: su sorteo; z: por dónde va de su vuelta (0–1)
+uniform vec3 uHalf;
+uniform float uV;
+uniform float uT;
+varying vec3 vP;
+varying float vArc;
+void main() {
+  vArc = aArc.x;
+  vec3 p;
+  if (aArc.x < 0.5) {
+    // Un cuadro de pie que gira hacia la cámara; con ella encima se deshace.
+    vec2 c = cameraPosition.xz - modelMatrix[3].xz;
+    float far = length(c);
+    vec2 d = far > 0.001 ? c / far : vec2(0.0, 1.0);
+    p = vec3(d.y * position.x * uHalf.x, position.y * uHalf.y, -d.x * position.x * uHalf.x);
+    vP = vec3(position.x, position.y * 0.5 + 0.5, smoothstep(uHalf.x * 0.8, uHalf.x * 2.0, far));
+  } else {
+    float h = fract(aArc.y * 7.13 + uT * uV * 0.35 / uHalf.y);
+    float a = aArc.z * 2.7 + uT * 1.9 + aArc.y * 6.283;
+    float r = uHalf.x * (0.7 + 0.28 * fract(aArc.y * 3.7)) + position.x * 0.2;
+    p = vec3(cos(a) * r, (h * 2.0 - 1.0) * uHalf.y + aArc.z * 0.6 + position.x * 0.2, sin(a) * r);
+    vP = vec3(aArc.z, h, 1.0);
+  }
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+const COLUMN_FS = /* glsl */ `
+uniform vec3 uHalf;
+uniform float uV;
+uniform float uT;
+uniform float uSteam;
+uniform float uLight;
+varying vec3 vP;
+varying float vArc;
+${DISPLAY_GLSL}
+float xHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float xNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(xHash(i), xHash(i + vec2(1.0, 0.0)), f.x), mix(xHash(i + vec2(0.0, 1.0)), xHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void main() {
+  float a;
+  float ends = smoothstep(0.0, 0.08, vP.y) * (1.0 - smoothstep(0.7, 1.0, vP.y));
+  if (vArc < 0.5) {
+    float x = abs(vP.x);
+    // En metros, subiendo con el aire.
+    float y = (vP.y * 2.0 * uHalf.y - mod(uT * uV * 0.4, 256.0));
+    if (uSteam > 0.5) {
+      float n = xNoise(vec2(vP.x * 1.8 + 5.0, y * 0.55)) * 0.65 + xNoise(vec2(vP.x * 4.5, y * 1.3)) * 0.35;
+      a = smoothstep(0.18, 0.8, n) * 0.62 * (1.0 - x * x);
+    } else {
+      float n = xNoise(vec2(vP.x * 8.0, y * 0.35)) * 0.7 + xNoise(vec2(vP.x * 19.0, y * 0.6)) * 0.3;
+      a = (0.1 + 0.5 * smoothstep(0.5, 0.85, n)) * (1.0 - x * x * x * x) + 0.22 * smoothstep(0.7, 0.95, x) * (1.0 - smoothstep(0.95, 1.0, x));
+    }
+    a *= vP.z;
+  } else a = (uSteam > 0.5 ? 0.35 : 0.85) * smoothstep(0.0, 0.8, vP.x) * (1.0 - smoothstep(0.94, 1.0, vP.x));
+  gl_FragColor = vec4(xenxoShown(mix(vec3(0.78, 0.95, 1.0), vec3(0.96, 0.97, 0.98), uSteam) * uLight), a * ends);
+  #include <colorspace_fragment>
+}`;
+
+function columnMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uHalf: { value: new THREE.Vector3(1, 1, 1) }, uV: { value: 1 }, uT: { value: 0 }, uSteam: { value: 0 }, uLight: { value: 1 } },
+    vertexShader: COLUMN_VS,
+    fragmentShader: COLUMN_FS,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
+/** El cuadro de la columna y sus remolinos (bandas inclinadas: se ven de lado y desde arriba). */
+const SWIRLS = 5;
+const SWIRL_STEPS = 22;
+const columnGeo = (() => {
+  const pos = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], arc = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], idx = [0, 1, 2, 0, 2, 3];
+  for (let k = 0; k < SWIRLS; k++) {
+    for (let i = 0; i <= SWIRL_STEPS; i++) {
+      const at = pos.length / 3;
+      for (const x of [-0.5, 0.5]) {
+        pos.push(x, 0, 0);
+        arc.push(1, (k + 0.5) / SWIRLS, i / SWIRL_STEPS);
+      }
+      if (i < SWIRL_STEPS) idx.push(at, at + 1, at + 3, at, at + 3, at + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("aArc", new THREE.Float32BufferAttribute(arc, 3));
+  g.setIndex(idx);
+  return g;
+})();
+
+function UpColumn({ air, light }: { air: Air; light: number }) {
+  const mat = useMemo(columnMaterial, []);
+  useEffect(() => () => mat.dispose(), [mat]);
+  const mesh = useRef<THREE.Mesh>(null);
+  useEffect(() => {
+    const u = mat.uniforms;
+    (u.uHalf!.value as THREE.Vector3).set(...air.half);
+    u.uV!.value = air.v[1];
+    u.uSteam!.value = air.look === "steam" ? 1 : 0;
+    u.uLight!.value = light;
+  }, [mat, air, light]);
+  useFrame(() => {
+    const m = mesh.current;
+    if (!m) return;
+    m.visible = Math.hypot(self.x - air.x, self.y - air.y, self.z - air.z) < AIR_FAR;
+    if (m.visible) mat.uniforms.uT!.value = (gadgetMs() % 600_000) / 1000;
+  });
+  return <mesh ref={mesh} geometry={columnGeo} material={mat} position={[air.x, air.y, air.z]} frustumCulled={false} renderOrder={2} />;
 }
 
 interface Air {
@@ -158,6 +284,8 @@ function AirColumn({ air, geometry, light }: { air: Air; geometry: THREE.BufferG
     (u.uV!.value as THREE.Vector3).set(air.v[0] * c - air.v[2] * s, air.v[1], air.v[0] * s + air.v[2] * c);
     if (air.look === "steam") (u.uV!.value as THREE.Vector3).multiplyScalar(0.35);
     u.uPuff!.value = air.look === "steam" ? 1 : 0;
+    // Las rachas, anchas y largas: hay que verlas venir.
+    u.uWide!.value = air.look === "gust" ? 3.4 : 1;
     u.uLight!.value = light;
   }, [mat, air, light]);
   useFrame(() => {
@@ -172,6 +300,103 @@ function AirColumn({ air, geometry, light }: { air: Air; geometry: THREE.BufferG
     mat.uniforms.uK!.value = k * (air.look === "gust" ? 1.2 : 1);
   });
   return <mesh ref={mesh} geometry={geometry} material={mat} position={[air.x, air.y, air.z]} rotation={[0, air.yaw, 0]} frustumCulled={false} renderOrder={2} />;
+}
+
+/**
+ * La manga de viento que hay junto a cada racha: colgando, se pasa; si se levanta, va a soplar (se adelanta un
+ * poco, para que dé tiempo a agacharse). Con las estelas solas se veía cuando ya empujaba.
+ */
+const SOCK_L = 1.5;
+const SOCK_R = 0.2;
+/** Lo que sube su poste, a qué distancia de lo que se pisa está (m) y cuánto antes avisa (s). */
+const SOCK_UP = 2.5;
+const SOCK_OFF = 0.5;
+const SOCK_EARLY = 0.8;
+/** Lo que se pisa está a esto (m) de lo más bajo de la caja de la racha (tools/forge/trastorre.py). */
+const GUST_FLOOR = 0.6;
+const SOCK_VS = /* glsl */ `
+attribute float aS; // por dónde va de la manga (0–1); el poste, −1
+attribute vec3 aColor;
+uniform float uK;
+uniform float uT;
+varying vec3 vC;
+void main() {
+  vec3 p = position, n = normal;
+  if (aS >= 0.0) {
+    float th = mix(1.4, 0.05, uK) + sin(uT * 8.0 - aS * 5.0) * 0.12 * uK * aS;
+    vec2 ax = vec2(cos(th), -sin(th)), up = vec2(sin(th), cos(th));
+    p = vec3(ax * aS * ${SOCK_L.toFixed(2)} + up * position.y * mix(0.5, 1.0, uK), position.z + sin(uT * 6.1 - aS * 4.0) * 0.14 * uK * aS);
+    n = vec3(up * normal.y, normal.z);
+  }
+  float l = 0.62 + 0.38 * max(dot(normalize(mat3(modelMatrix) * n), vec3(0.4, 0.83, 0.38)), 0.0);
+  vC = aColor * l;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+const SOCK_FS = /* glsl */ `
+uniform float uLight;
+varying vec3 vC;
+${DISPLAY_GLSL}
+void main() {
+  gl_FragColor = vec4(xenxoShown(vC * uLight), 1.0);
+  #include <colorspace_fragment>
+}`;
+const sockGeo = (() => {
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], along: number[] = [], idx: number[] = [];
+  const BANDS = 6, SIDES = 10;
+  for (let b = 0; b < BANDS; b++) {
+    const c = b % 2 ? [0.95, 0.94, 0.9] : [0.95, 0.25, 0.14];
+    const at = pos.length / 3;
+    for (const e of [0, 1]) {
+      const s = (b + e) / BANDS, r = SOCK_R * (1 - 0.42 * s);
+      for (let j = 0; j <= SIDES; j++) {
+        const f = (j / SIDES) * Math.PI * 2;
+        pos.push(0, Math.cos(f) * r, Math.sin(f) * r);
+        nor.push(0, Math.cos(f), Math.sin(f));
+        col.push(...c);
+        along.push(s);
+      }
+    }
+    for (let j = 0; j < SIDES; j++) idx.push(at + j, at + j + SIDES + 1, at + j + 1, at + j + 1, at + j + SIDES + 1, at + j + SIDES + 2);
+  }
+  // El poste y el brazo que lo sujeta a lo que se pisa.
+  for (const g of [new THREE.CylinderGeometry(0.03, 0.03, SOCK_UP + 0.2, 6).translate(0, 0.2 - (SOCK_UP + 0.2) / 2, 0), new THREE.BoxGeometry(SOCK_OFF, 0.05, 0.05).translate(SOCK_OFF / 2, -SOCK_UP, 0)]) {
+    const at = pos.length / 3, P = g.getAttribute("position"), N = g.getAttribute("normal");
+    for (let i = 0; i < P.count; i++) {
+      pos.push(P.getX(i), P.getY(i), P.getZ(i));
+      nor.push(N.getX(i), N.getY(i), N.getZ(i));
+      col.push(0.32, 0.34, 0.37);
+      along.push(-1);
+    }
+    for (const i of g.index!.array) idx.push(at + i);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute("aColor", new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute("aS", new THREE.Float32BufferAttribute(along, 1));
+  g.setIndex(idx);
+  return g;
+})();
+
+function Windsock({ air, gust, light }: { air: Air; gust: GustDef; light: number }) {
+  const mat = useMemo(() => new THREE.ShaderMaterial({ uniforms: { uK: { value: 0 }, uT: { value: 0 }, uLight: { value: 1 } }, vertexShader: SOCK_VS, fragmentShader: SOCK_FS, side: THREE.DoubleSide }), []);
+  useEffect(() => () => mat.dispose(), [mat]);
+  useEffect(() => {
+    mat.uniforms.uLight!.value = light;
+  }, [mat, light]);
+  const mesh = useRef<THREE.Mesh>(null);
+  useFrame((_, dt) => {
+    const m = mesh.current;
+    if (!m) return;
+    m.visible = Math.hypot(self.x - air.x, self.y - air.y, self.z - air.z) < AIR_FAR;
+    if (!m.visible) return;
+    const ms = gadgetMs();
+    const want = Math.max(gustAt(gust, ms), 1 - gustIn(gust, ms) / SOCK_EARLY);
+    mat.uniforms.uK!.value += (Math.max(0, want) - mat.uniforms.uK!.value) * Math.min(1, dt * 7);
+    mat.uniforms.uT!.value = (ms % 600_000) / 1000;
+  });
+  const v = Math.hypot(air.v[0], air.v[2]) || 1, dx = air.v[0] / v, dz = air.v[2] / v;
+  return <mesh ref={mesh} geometry={sockGeo} material={mat} position={[air.x - dx * SOCK_OFF, air.y - air.half[1] + GUST_FLOOR + SOCK_UP, air.z - dz * SOCK_OFF]} rotation={[0, Math.atan2(-dz, dx), 0]} />;
 }
 
 /** Desde qué velocidad por el aire (m/s) se ven estelas, y con cuánta están todas. */
@@ -454,6 +679,94 @@ function burst(
   S.live = true;
 }
 
+/* ------------------------------------------------------------------ */
+/* Dónde se va a caer                                                   */
+/* ------------------------------------------------------------------ */
+
+/** Lo que mide de radio la sombra pegada a los pies y cuánto crece por metro de altura; desde qué altura (m) ya no se ve. */
+const FOOT_R = 0.42;
+const FOOT_GROW = 0.035;
+const FOOT_FAR = 16;
+
+const FOOT_VS = /* glsl */ `
+varying vec2 vUv;
+varying vec2 vAt;
+void main() {
+  vUv = uv * 2.0 - 1.0;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vAt = w.xz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const FOOT_FS = /* glsl */ `
+uniform float uK;
+uniform float uAir;
+uniform vec4 uBox;
+uniform vec2 uTurn;
+varying vec2 vUv;
+varying vec2 vAt;
+${DISPLAY_GLSL}
+void main() {
+  // Solo encima de lo que se pisa: por fuera del canto quedaría en el aire.
+  vec2 d = vAt - uBox.xy;
+  vec2 l = vec2(d.x * uTurn.x - d.y * uTurn.y, d.x * uTurn.y + d.y * uTurn.x);
+  if (abs(l.x) > uBox.z || abs(l.y) > uBox.w) discard;
+  float r = length(vUv);
+  float shade = (1.0 - smoothstep(0.35, 1.0, r)) * 0.62;
+  // En el aire, un filo claro: también se ve de noche y sobre lo oscuro.
+  float rim = smoothstep(0.80, 0.88, r) * (1.0 - smoothstep(0.92, 1.0, r)) * uAir * 0.75;
+  float a = max(shade, rim) * uK;
+  if (a < 0.004) discard;
+  gl_FragColor = vec4(xenxoShown(vec3(rim > shade ? 1.0 : 0.0)), a);
+  #include <colorspace_fragment>
+}`;
+
+/**
+ * La sombra de quien sube, a plomo debajo de él: en los distritos el sol no da sombra (ni en un móvil), y sin
+ * ella no hay forma de saber, en el aire, si se va a caer en el sitio o delante. En el aire lleva un filo claro.
+ */
+function FootShadow() {
+  const mesh = useRef<THREE.Mesh>(null);
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: { uK: { value: 0 }, uAir: { value: 0 }, uBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uTurn: { value: new THREE.Vector2(1, 0) } },
+        vertexShader: FOOT_VS,
+        fragmentShader: FOOT_FS,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    [],
+  );
+  const geo = useMemo(() => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), []);
+  useEffect(
+    () => () => {
+      mat.dispose();
+      geo.dispose();
+    },
+    [mat, geo],
+  );
+  useFrame((_, dt) => {
+    const m = mesh.current;
+    if (!m) return;
+    const u = mat.uniforms;
+    const there = climbing.climb !== null && !view.firstPerson && topUnder(self.x, self.z, self.y + 0.25);
+    const h = there ? Math.max(0, self.y - under.y) : FOOT_FAR;
+    const air = Math.min(1, Math.max(0, h - 0.15) * 4);
+    u.uAir!.value += (air - (u.uAir!.value as number)) * Math.min(1, dt * 14);
+    u.uK!.value = there ? Math.max(0, 1 - h / FOOT_FAR) * (0.75 + 0.25 * air) : 0;
+    m.visible = (u.uK!.value as number) > 0.02;
+    if (!m.visible) return;
+    m.position.set(self.x, under.y + 0.015, self.z);
+    m.scale.setScalar(FOOT_R + FOOT_GROW * h);
+    (u.uBox!.value as THREE.Vector4).set(under.x, under.z, under.hx, under.hz);
+    (u.uTurn!.value as THREE.Vector2).set(under.c, under.s);
+  });
+  return <mesh ref={mesh} geometry={geo} material={mat} frustumCulled={false} renderOrder={1} visible={false} />;
+}
+
 /** El viento en los oídos y los avisos con sonido. */
 function Sounds() {
   const air = useMemo(() => new AirNoise(), []);
@@ -498,6 +811,8 @@ export function Gadgets() {
       {airs.map((a) => (
         <AirColumn key={a.id} air={a} geometry={geometry} light={light} />
       ))}
+      {airs.map((a) => a.v[1] > 1 && !a.gust && <UpColumn key={a.id} air={a} light={light} />)}
+      {airs.map((a) => a.gust && a.look === "gust" && <Windsock key={a.id} air={a} gust={a.gust} light={light} />)}
       {lines.map((l) => (
         <Cable key={l.id} line={l} />
       ))}
@@ -505,6 +820,7 @@ export function Gadgets() {
       {lines.length > 0 && <RiderHandles />}
       {some && <Bursts night={night} />}
       {some && !g.inXR && <Rush geometry={geometry} light={light} />}
+      {some && !g.inXR && <FootShadow />}
       {some && <Sounds />}
     </>
   );

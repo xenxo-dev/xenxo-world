@@ -18,6 +18,8 @@ export interface Controls {
   jumpButton: boolean;
   /** Joystick a tope = correr. */
   autoRun: boolean;
+  /** En una torre que se sube, la cámara da la vuelta con uno (gadgets/climb.ts → climbTurn). */
+  climbCam: boolean;
   /** Sensibilidad al mirar arrastrando (0,5 a 2). */
   lookSpeed: number;
   invertY: boolean;
@@ -33,6 +35,7 @@ export const CONTROL_DEFAULTS: Controls = {
   opacity: 0.85,
   jumpButton: true,
   autoRun: true,
+  climbCam: true,
   lookSpeed: 1,
   invertY: false,
   showEmotes: true,
@@ -58,6 +61,7 @@ function sanitize(raw: Partial<Controls> | null): Controls {
     opacity: clamp(r.opacity, 0.3, 1, d.opacity),
     jumpButton: typeof r.jumpButton === "boolean" ? r.jumpButton : d.jumpButton,
     autoRun: typeof r.autoRun === "boolean" ? r.autoRun : d.autoRun,
+    climbCam: typeof r.climbCam === "boolean" ? r.climbCam : d.climbCam,
     lookSpeed: clamp(r.lookSpeed, 0.5, 2, d.lookSpeed),
     invertY: typeof r.invertY === "boolean" ? r.invertY : d.invertY,
     showEmotes: typeof r.showEmotes === "boolean" ? r.showEmotes : d.showEmotes,

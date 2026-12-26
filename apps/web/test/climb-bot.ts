@@ -82,7 +82,28 @@ export interface PlayOptions {
   human?: number;
   /** Cuánto de torpe (1: alguien que ya juega; 2: quien acaba de llegar). */
   clumsy?: number;
+  /** Con las manos de una persona (`HANDS`): lo que se decide tarda en llegar a los dedos. Sin esto, las del robot. */
+  hands?: Hands;
+  /** Tras cada paso: para mirar (la cámara). */
+  each?: (b: Body, pk: Parkour, dt: number) => void;
 }
+
+/** Las manos de una persona: el robot las tiene perfectas, y con ellas todo parecía más fácil de lo que es. */
+export interface Hands {
+  /** Lo que tarda en corregir (s; menos que reaccionar a algo de golpe: lo suyo se ve venir) y lo que falla al pulsar saltar en un borde (s). */
+  delay: number;
+  press: number;
+  /** Lo que se le va el rumbo (grados): la cámara nunca está del todo donde toca. */
+  wobble: number;
+  /** Con teclas: se va a tope o no se va. Con un joystick, a medias también, pero a bulto. */
+  keys: boolean;
+}
+/** Quien ya la ha subido unas cuantas veces, y quien acaba de llegar con teclado y con el móvil. */
+export const HANDS = {
+  used: { delay: 0.08, press: 0.03, wobble: 3, keys: true },
+  keys: { delay: 0.13, press: 0.05, wobble: 6, keys: true },
+  phone: { delay: 0.13, press: 0.06, wobble: 8, keys: false },
+} satisfies Record<string, Hands>;
 
 /** Azar repetible (mulberry32). */
 function dice(seed: number) {
@@ -116,6 +137,8 @@ export class Pilot {
   private py = NaN;
   private rnd: (() => number) | null;
   private off = { early: 0, x: 0, z: 0, k: 1 };
+  /** El vagón al que ha decidido subir, y cuándo. */
+  private board: { id: string; t: number } | null = null;
 
   constructor(legs: Leg[], readonly o: PlayOptions = {}) {
     this.route = legs.map((l) => ({ ...l, p: [...l.p] as [number, number, number] }));
@@ -160,6 +183,9 @@ export class Pilot {
     dx /= d;
     dz /= d;
     const speed = (PK_RUN + (this.o.noFlow ? 0 : FLOW_SPEED * pk.flow)) * this.off.k;
+    // Una persona no espera en el mismo borde: se queda en medio de donde está y, cuando toca, coge carrerilla.
+    const person = !!this.o.hands;
+    const soon = person ? 280 : 0;
     inp.jump = inp.crouchPressed = false;
     inp.crouch = false;
     let v = speed;
@@ -203,7 +229,19 @@ export class Pilot {
           this.jumpT = this.t;
         }
       }
-      if (pk.move === "hang" || pk.move === "climb") {
+      if (person) {
+        // Como la haría cualquiera: tirando siempre hacia la de fuera y dándole a saltar en cada pared; arriba, a su sitio.
+        const up = b.y > leg.p[1] - 1.2 && pk.move !== "wallup";
+        const at = b.grounded || pk.move === "wallup" || (Math.abs(side) > 0.35 && b.vy < 3);
+        inp.jump = !up && pk.move !== "climb" && pk.move !== "mantle" && at && this.t - this.jumpT > 0.3;
+        if (inp.jump) this.jumpT = this.t;
+        if (!up || pk.move === "hang") {
+          const wx = nx * out + lax * 1.5, wz = nz * out + laz * 1.5, l = Math.hypot(wx, wz);
+          dx = wx / l;
+          dz = wz / l;
+          v = speed;
+        } else v = Math.min(speed, d * 4);
+      } else if (pk.move === "hang" || pk.move === "climb") {
         dx = -pk.nx;
         dz = -pk.nz;
       } else {
@@ -234,10 +272,19 @@ export class Pilot {
       const onIt = Math.abs(b.y - ty) < 0.3 && d < 1.2;
       // De una punta a la otra de lo mismo (una viga, un tablero largo) no se salta: se corre.
       const along = Math.abs(b.y - ty) < 0.3 && this.route[this.i - 1]?.on === leg.on && this.route[this.i - 1]?.k !== "bounce" && d < 7 && !leg.mover;
-      if ((edge || wall) && !onIt && !along && this.t - this.jumpT > 0.25 && ready(leg, b, clock)) {
+      const home = person && !this.started && (leg.mover || leg.wait) && !leg.stand && !onIt && !along ? this.route[this.i - 1] : undefined;
+      if (home && !ready(leg, edgeOf(b, dx, dz), clock + soon)) {
+        // A esperar en medio.
+        const [hx, , hz] = where(home, clock + 100);
+        const e = Math.hypot(hx - b.x, hz - b.z);
+        dx = (hx - b.x) / (e || 1);
+        dz = (hz - b.z) / (e || 1);
+        v = e > 0.35 ? Math.min(speed, e * 5) : 0;
+      } else if (home) this.started = true;
+      else if ((edge || wall) && !onIt && !along && this.t - this.jumpT > 0.25 && (person || ready(leg, b, clock))) {
         inp.jump = true;
         this.jumpT = this.t;
-      } else if (edge && !onIt && !along && !ready(leg, b, clock)) {
+      } else if (edge && !onIt && !along && !person && !ready(leg, b, clock)) {
         // A esperar en el mismo borde, no un metro antes.
         v = floorAt(b.x + dx * 0.42, b.z + dz * 0.42, b.y + 0.5) < b.y - 0.5 ? 0 : 1.2;
       }
@@ -258,25 +305,61 @@ export class Pilot {
       }
     }
     // Lo que pasa de largo (el tren): se espera en el borde a que llegue.
-    if (leg.stand && b.grounded && !inp.jump) {
+    if (leg.stand && person) {
+      // Una persona elige un vagón, da un salto corto hacia donde va a estar y no lo suelta de vista.
+      const fly = 0.62;
+      if (this.board && b.grounded && this.t - this.board.t > 0.45) this.board = null;
+      // ¿Está ya en uno, sea el que sea?
+      const on = b.grounded && Math.abs(b.y - ty) < 0.3 ? (leg.mover as string[]).find((id) => ((leg.taken = id), near2(leg, b, clock) < 1.5)) : undefined;
+      if (on) {
+        leg.p = where(leg, clock);
+        v = 0;
+      } else if (!this.board && b.grounded) {
+        const [sx, sz] = leg.stand as [number, number];
+        const e = Math.hypot(sx - b.x, sz - b.z);
+        dx = (sx - b.x) / (e || 1);
+        dz = (sz - b.z) / (e || 1);
+        v = e > 0.3 ? Math.min(speed, e * 4) : 0;
+        inp.jump = false;
+        for (const id of leg.mover as string[]) {
+          if (e > 0.7 || this.board) break;
+          leg.taken = id;
+          const q = where(leg, clock + (0.15 + fly) * 1000);
+          if (Math.hypot(q[0] - b.x, q[2] - b.z) < 2.7) this.board = { id, t: this.t };
+        }
+        if (this.board) {
+          inp.jump = true;
+          this.jumpT = this.t;
+        }
+      }
+      if (this.board) {
+        leg.taken = this.board.id;
+        const left = Math.max(0.1, 0.15 + fly - (this.t - this.board.t));
+        const q = where(leg, clock + left * 1000);
+        const l = Math.hypot(q[0] - b.x, q[2] - b.z);
+        dx = (q[0] - b.x) / (l || 1);
+        dz = (q[2] - b.z) / (l || 1);
+        v = Math.min(speed, (l / left) * 1.3);
+      }
+    } else if (leg.stand && b.grounded && !inp.jump) {
       const [sx, sz] = leg.stand as [number, number];
       const e = Math.hypot(sx - b.x, sz - b.z);
       dx = (sx - b.x) / (e || 1);
       dz = (sz - b.z) / (e || 1);
       v = Math.min(speed, e * 6);
-      if (ready(leg, b, clock) && e < 0.8) {
+      if (ready(leg, b, clock + (person ? 130 : 0)) && e < 0.8) {
         const q = where(leg, clock + 600);
         const l = Math.hypot(q[0] - b.x, q[2] - b.z);
         dx = (q[0] - b.x) / l;
         dz = (q[2] - b.z) / l;
-        v = speed;
+        v = person ? Math.min(speed, l / 0.5) : speed;
         inp.jump = true;
         this.jumpT = this.t;
       }
     }
     // Un péndulo que cruza, o una racha: se espera quieto en su sitio y se sale de una vez.
     if ((leg.clear || leg.gust || leg.blades) && !this.started && b.grounded) {
-      if (ready(leg, b, clock)) this.started = true;
+      if (ready(leg, b, clock + (person ? 130 : 0))) this.started = true;
       else {
         v = 0;
         inp.jump = false;
@@ -317,10 +400,18 @@ export class Pilot {
       if (this.o.trace) this.say(`${this.i} ${leg.k} ${leg.on ?? ""} y=${b.y.toFixed(2)} v=${Math.hypot(b.vx, b.vz).toFixed(1)} ritmo=${pk.flow.toFixed(2)} (${this.legT.toFixed(2)} s)`);
       this.i++;
       this.roll();
-      this.started = false;
+      // Con la racha: una vez en la viga, hasta el final.
+      this.started = !!leg.gust && !!next?.gust;
       this.legT = 0;
       out.leg = this.i;
       out.done = this.done;
+      return;
+    }
+    // Si la pared por la que se corre lo ha cogido antes de tiempo (cayendo en el sitio de al lado), tanto mejor.
+    const ahead = pk.move === "wallrun" && leg.k === "run" ? [1, 2].find((k) => this.route[this.i + k]?.k === "wallrun" && this.i + k < this.to) : undefined;
+    if (ahead) {
+      this.i += ahead;
+      this.legT = 0;
       return;
     }
     const late = this.legT > Number(leg.max ?? 14);
@@ -329,6 +420,43 @@ export class Pilot {
       this.failed = true;
       this.out.fell = !late;
     }
+  }
+}
+
+const gauss = (rnd: () => number) => Math.sqrt(-2 * Math.log(1 - rnd() * 0.9999)) * Math.cos(2 * Math.PI * rnd());
+
+/** De lo que decide el robot a lo que harían unas manos de persona. */
+class Fingers {
+  private q: { t: number; x: number; z: number }[] = [];
+  private jumps: number[] = [];
+  private off = 0;
+  private t = 0;
+  constructor(readonly h: Hands, readonly rnd: () => number) {}
+
+  apply(b: Body, inp: ParkourInput, speed: number, dt: number) {
+    const { h, rnd, q } = this;
+    this.t += dt;
+    q.push({ t: this.t, x: inp.wantX / speed, z: inp.wantZ / speed });
+    while (q.length > 1 && q[1]!.t <= this.t - h.delay) q.shift();
+    if (inp.jump) {
+      // Corriendo, el borde se ve venir: solo falla en unas centésimas. Parado, se tarda en reaccionar.
+      const still = Math.hypot(b.vx, b.vz) < 1.5;
+      this.jumps.push(this.t + (still ? h.delay : 0) + Math.max(0, (gauss(rnd) + 1) * h.press));
+    }
+    inp.jump = this.jumps.length > 0 && this.t >= this.jumps[0]!;
+    if (inp.jump) this.jumps.shift();
+    let { x, z } = q[0]!;
+    const m = Math.hypot(x, z);
+    this.off += -this.off * dt * 1.5 + gauss(rnd) * h.wobble * Math.sqrt(3 * dt);
+    if (m < (h.keys ? 0.4 : 0.12)) x = z = 0;
+    else {
+      const k = (h.keys ? 1 : Math.min(1, Math.max(0.25, Math.round((m + 0.05 * gauss(rnd)) * 4) / 4))) / m;
+      const a = (this.off * Math.PI) / 180, c = Math.cos(a) * k, s = Math.sin(a) * k;
+      [x, z] = [x * c - z * s, x * s + z * c];
+    }
+    inp.wantX = x * speed;
+    inp.wantZ = z * speed;
+    if (x || z) inp.yaw = Math.atan2(-x, -z);
   }
 }
 
@@ -358,30 +486,79 @@ export function play(legs: Leg[], o: PlayOptions = {}): Climbed {
   resetParkour(pk, b);
   pk.fluid = true;
   const inp: ParkourInput = { wantX: 0, wantZ: 0, jump: false, crouch: false, crouchPressed: false, yaw: 0 };
+  const fingers = o.hands ? new Fingers(o.hands, dice((o.human ?? 1) * 7 + 13)) : null;
   while (!pilot.done && !pilot.failed && pilot.t < (o.secs ?? 400)) {
     pilot.before(b, pk, inp, dt, clock);
+    fingers?.apply(b, inp, PK_RUN + FLOW_SPEED * pk.flow, dt);
     clock += dt * 1000;
     gadgetsBefore(b, pk, dt);
     parkourStep(pk, b, inp, dt, -96, 160);
     gadgetsAfter(b, pk);
     pilot.after(b, pk, dt);
+    o.each?.(b, pk, dt);
   }
   return pilot.out;
 }
 
-/** Una partida como la de una persona: al caerse, vuelve al sitio de antes y sigue. Cuántas veces se cae en cada tramo (lo de quedarse atascado no cuenta: una persona da un paso). */
-export function session(legs: Leg[], seed: number, from: number, to: number, o: PlayOptions = {}): { falls: number[]; secs: number } {
-  const falls = new Array<number>(legs.length).fill(0);
+/**
+ * Una partida como la de una persona: al caerse, vuelve al sitio de antes y sigue. Cuántas veces se cae en cada
+ * tramo, y cuántas lo intenta (lo de quedarse atascado no cuenta: una persona da un paso).
+ */
+export function session(legs: Leg[], seed: number, from: number, to: number, o: PlayOptions = {}): { falls: number[]; tries: number[]; secs: number } {
+  const falls = new Array<number>(legs.length).fill(0), tries = new Array<number>(legs.length).fill(0);
   let i = from, n = 0, secs = 0;
   while (i < to && n < 400) {
     const r = play(legs, { ...o, human: seed * 1000 + n++, from: i, to, t0: secs + seed * 3.7 });
     secs += r.secs;
+    for (let k = i; k <= Math.min(r.leg, to - 1); k++) tries[k]!++;
     if (r.done) break;
     if (r.fell) falls[r.leg]!++;
     // De vuelta: un par de sitios antes.
     i = Math.max(from, r.leg - 1);
   }
-  return { falls, secs };
+  return { falls, tries, secs };
+}
+
+/** Lo que se ve y lo que se pulsa: hacia dónde (de 0 a 1 en cada eje del lugar), y el salto. */
+export interface Seen {
+  t: number;
+  b: Body;
+  pk: Parkour;
+}
+export type Act = (s: Seen) => { x: number; z: number; jump?: boolean };
+
+/** Alguien que hace siempre lo mismo (`act`), sin saber la ruta: hasta que `end` diga algo o pasen `secs`. Para ver si una mecánica sale a la primera. */
+export function live<T>(at: readonly [number, number, number], act: Act, end: (s: Seen) => T | undefined, o: { t0?: number; hz?: number; secs?: number; v?: [number, number, number] } = {}): T | undefined {
+  const dt = 1 / (o.hz ?? 60);
+  let clock = 1_000_000 + (o.t0 ?? 0) * 1000;
+  gadgetClock.now = () => clock;
+  resetGadgets();
+  tickMovers(clock);
+  tickMovers(clock);
+  const b = createBody(...at);
+  placeBody(b, ...at);
+  b.own = true;
+  const pk = createParkour();
+  resetParkour(pk, b);
+  pk.fluid = true;
+  if (o.v) [b.vx, b.vy, b.vz] = o.v;
+  const inp: ParkourInput = { wantX: 0, wantZ: 0, jump: false, crouch: false, crouchPressed: false, yaw: 0 };
+  const s: Seen = { t: 0, b, pk };
+  while (s.t < (o.secs ?? 6)) {
+    const a = act(s), v = PK_RUN + FLOW_SPEED * pk.flow;
+    inp.wantX = a.x * v;
+    inp.wantZ = a.z * v;
+    inp.jump = !!a.jump;
+    if (a.x || a.z) inp.yaw = Math.atan2(-a.x, -a.z);
+    clock += dt * 1000;
+    gadgetsBefore(b, pk, dt);
+    parkourStep(pk, b, inp, dt, -96, 160);
+    gadgetsAfter(b, pk);
+    s.t += dt;
+    const r = end(s);
+    if (r !== undefined) return r;
+  }
+  return undefined;
 }
 
 const _at = moverRest();
@@ -398,7 +575,7 @@ function where(leg: Leg, ms: number): [number, number, number] {
 }
 
 /** ¿Se puede salir ya? Lo que se mueve tiene que estar cerca; el péndulo, lejos y yéndose; la racha, acabada. */
-function ready(leg: Leg, b: Body, ms: number): boolean {
+function ready(leg: Leg, b: { x: number; y: number; z: number }, ms: number): boolean {
   if (leg.clear) {
     const q = defs.get(String(leg.clear))!;
     const off = (t: number) => {
@@ -411,7 +588,7 @@ function ready(leg: Leg, b: Body, ms: number): boolean {
   }
   if (leg.gust) {
     const g = leg.gust as GustDef;
-    if (gustAt(g, ms) > 0 || gustIn(g, ms) < 1.9) return false;
+    if (gustAt(g, ms) > 0 || gustIn(g, ms) < 2.6) return false;
   }
   if (leg.blades) {
     // Del buje, por el aspa que vaya a apuntar hacia allí al llegar a su punta.
@@ -435,11 +612,28 @@ function ready(leg: Leg, b: Body, ms: number): boolean {
   return near(leg, b, ms);
 }
 
-function near(leg: Leg, b: Body, ms: number): boolean {
+function near(leg: Leg, b: { x: number; y: number; z: number }, ms: number): boolean {
   // Al llegar (lo que dura un salto), a tiro.
   const reach = Number(leg.reach ?? 4.2), rise = Number(leg.rise ?? 1.6);
   const p = where(leg, ms + 600);
   return Math.hypot(p[0] - b.x, p[2] - b.z) < reach && p[1] - b.y < rise && where(leg, ms)[1] - b.y < rise + 0.4;
+}
+
+/** A cuánto está (de lado) lo de este tramo a esa hora. */
+function near2(leg: Leg, b: Body, ms: number): number {
+  const q = where(leg, ms);
+  return Math.hypot(q[0] - b.x, q[2] - b.z);
+}
+
+const _edge = { x: 0, y: 0, z: 0 };
+/** Por dónde saldría corriendo hacia allí: el borde de lo que pisa. */
+function edgeOf(b: Body, dx: number, dz: number) {
+  let k = 0;
+  while (k < 3 && floorAt(b.x + dx * (k + 0.1), b.z + dz * (k + 0.1), b.y + 0.3) > b.y - 0.5) k += 0.1;
+  _edge.x = b.x + dx * k;
+  _edge.y = b.y;
+  _edge.z = b.z + dz * k;
+  return _edge;
 }
 
 /** Lo que falta de vuelo hasta esa altura (s). */

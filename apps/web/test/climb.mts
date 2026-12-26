@@ -6,8 +6,11 @@
  *     tirolina, lo que se cae y los péndulos; lo mismo a cualquier tasa.
  *  3. Se sube entera, de la calle a la silla, con el mismo cuerpo, el mismo parkour y las mismas cajas
  *     que el juego (climb-bot.ts), a 60, 144, 30 y 24 Hz; y es fluida: casi nunca se está parado.
- *  4. Cada escenario es más difícil que el anterior: cuánto se cae quien acaba de llegar.
- *  5. El montacargas y la marca (gadgets/climb.ts), y los metros que cuenta el servidor (activities.ts).
+ *  4. Lo mismo con manos de persona: quien entra corriendo en el vapor, se tira hacia un cuadro como puede o
+ *     machaca el salto entre las chimeneas también sube, y ningún salto es una lotería. (El robot apunta y
+ *     frena perfecto: con él solo, todo parecía bien y a la gente no le salía.)
+ *  5. Cada escenario es más difícil que el anterior: cuánto se cae quien acaba de llegar.
+ *  6. La cámara, el montacargas y la marca (gadgets/climb.ts), y los metros que cuenta el servidor (activities.ts).
  *
  *   npm run test:climb -w @xenxo/web
  */
@@ -18,19 +21,20 @@ import { climbSeed } from "../../realtime/src/climbs";
 import { SEED_ASSETS } from "../../realtime/src/seed-assets";
 import { ComponentsStrict, EntityId, moverAt, moverRest, PLACE_ONLY_COMPONENTS, type MoverDef } from "@xenxo/protocol";
 import { world } from "../src/net/world-store";
-import { CAM_NEAR, climbFrame, climbing, climbReach, liftTo, stageAt, takeLift } from "../src/world/gadgets/climb";
+import { CAM_NEAR, climbAside, climbFar, climbFrame, climbing, climbReach, climbTurn, liftTo, stageAt, takeLift } from "../src/world/gadgets/climb";
 import { climbAt, climbsHere, gadgetClock, gadgetFx, gadgetsAfter, gadgetsBefore, resetGadgets, rideAlong } from "../src/world/gadgets/physics";
 import { zipLines } from "../src/world/gadgets/lines";
-import { createBody, placeBody, type Body } from "../src/world/locomotion";
+import { BODY_RADIUS, createBody, placeBody, type Body } from "../src/world/locomotion";
 import { findSeat, tickMovers } from "../src/world/collision";
 import { createParkour, parkourStep, resetParkour, type Parkour, type ParkourInput } from "../src/world/parkour/moves";
-import { build, CLIMB, play, ROUTE, session } from "./climb-bot";
+import { build, CLIMB, HANDS, live, play, ROUTE, session, type Seen } from "./climb-bot";
 
 let fails = 0;
 const check = (ok: boolean, what: string) => {
   console.log(`${ok ? "  ✓" : "  ✗"} ${what}`);
   if (!ok) fails++;
 };
+const pct2 = (v: number) => `${Math.round(v * 100)} %`;
 const [AX, , AZ] = CLIMB.p;
 /** Dónde empieza cada escenario en la ruta (y el final). */
 const marks = [0];
@@ -238,19 +242,151 @@ check(climbsHere().length === 1 && zipLines().length === CLIMB.zips.length, "la 
 }
 
 /* ------------------------------------------------------------------ */
+console.log("Con manos de persona:");
+/* ------------------------------------------------------------------ */
+{
+  const turn = (x: number, z: number, deg: number) => {
+    const a = (deg * Math.PI) / 180;
+    return [x * Math.cos(a) - z * Math.sin(a), x * Math.sin(a) + z * Math.cos(a)] as const;
+  };
+  const to = (s: Seen, p: readonly number[]) => {
+    const d = Math.hypot(p[0]! - s.b.x, p[2]! - s.b.z) || 1;
+    return { x: (p[0]! - s.b.x) / d, z: (p[2]! - s.b.z) / d, d };
+  };
+  const pct = (n: number, of: number) => pct2(n / of);
+
+  // Un chorro que sube: entrando a la carrera, un poco torcido, y soltando el joystick, sin soltarlo nunca o mirando ya a lo siguiente.
+  for (const [i, leg] of ROUTE.entries()) {
+    if (leg.k !== "wind") continue;
+    const A = ROUTE[i - 1]!.p, C = leg.p, B = ROUTE[i + 1]!.p;
+    const d = Math.hypot(C[0] - A[0], C[2] - A[2]), ux = (C[0] - A[0]) / d, uz = (C[2] - A[2]) / d;
+    const got = ["suelta", "no suelta", "mira"].map((how) => {
+      let ok = 0, n = 0;
+      for (const deg of [-8, 0, 8]) for (const off of [-0.3, 0, 0.3]) for (const slow of [0, 0.6]) {
+        const [hx, hz] = turn(ux, uz, deg);
+        const at = [A[0] - uz * off, A[1] + 0.02, A[2] + ux * off] as const;
+        let jumped = false, inside = -1, up = -1;
+        n++;
+        if (live(at, (s) => {
+          if (inside < 0 && Math.max(Math.abs(s.b.x - C[0]), Math.abs(s.b.z - C[2])) < 1.2 && !s.b.grounded) inside = s.t;
+          if (up < 0 && s.b.y > B[1] + 0.2) up = s.t;
+          const q = to(s, B), k = Math.min(1, q.d / 1.2);
+          if (up >= 0 && s.t - up > slow) return { x: q.x * k, z: q.z * k };
+          if (inside >= 0 && how === "mira") return q;
+          if (inside >= 0 && how === "suelta" && s.t - inside > 0.25) return { x: 0, z: 0 };
+          const jump = !jumped && s.b.grounded && (s.b.x - at[0]) * hx + (s.b.z - at[2]) * hz > 0.4;
+          jumped ||= jump;
+          return { x: hx, z: hz, jump };
+        }, (s) => (s.b.y < A[1] - 5 ? false : s.b.grounded && s.b.y > B[1] - 0.5 && Math.hypot(s.b.x - B[0], s.b.z - B[2]) < 2.6 ? true : undefined), { secs: 9, t0: n })) ok++;
+      }
+      return ok / n;
+    });
+    check(got.every((g) => g > 0.9), `${String(leg.on)}: entrando a la carrera sube y deja en lo siguiente, se suelte el joystick o no (${got.map((g) => pct(g, 1)).join(", ")})`);
+  }
+
+  // Una pared por la que se corre: saltando del borde más o menos hacia ella, desde donde sea.
+  for (const [i, leg] of ROUTE.entries()) {
+    if (leg.k !== "wallrun") continue;
+    const A = ROUTE[i - 1]!.p, B = leg.p;
+    const d = Math.hypot(B[0] - A[0], B[2] - A[2]), ux = (B[0] - A[0]) / d, uz = (B[2] - A[2]) / d;
+    // De qué lado está: por fuera de la curva.
+    const side = (A[0] - AX) * -uz + (A[2] - AZ) * ux > 0 ? 1 : -1;
+    let ok = 0, n = 0;
+    for (const deg of [0, 8, 16, 24, 32]) for (const off of [-0.4, 0, 0.4]) for (const early of [0.1, 0.5]) {
+      const [hx, hz] = turn(ux, uz, deg * side);
+      const at = [A[0] + ux * 0.5 - uz * off - hx * (early + 1.2), A[1] + 0.02, A[2] + uz * 0.5 + ux * off - hz * (early + 1.2)] as const;
+      let jumped = false, ran = false;
+      n++;
+      if (live(at, (s) => {
+        ran ||= s.pk.move === "wallrun";
+        if (ran && s.pk.move !== "wallrun") return to(s, B);
+        const jump = !jumped && (s.b.x - at[0]) * hx + (s.b.z - at[2]) * hz > 1.2;
+        jumped ||= jump;
+        return { x: hx, z: hz, jump };
+      }, (s) => (s.b.y < A[1] - 5 ? false : ran && s.b.grounded && s.b.y > B[1] - 0.4 && Math.hypot(s.b.x - B[0], s.b.z - B[2]) < 3.2 ? true : undefined))) ok++;
+    }
+    check(ok / n > 0.9, `${String(leg.on)}: saltando hacia él de cualquier manera se corre por él (${pct(ok, n)})`);
+  }
+
+  // Las chimeneas: con el joystick quieto o hacia cualquiera de las dos, y dándole a saltar. Y hacia el fondo no se sale uno por el otro lado.
+  {
+    const i = ROUTE.findIndex((l) => l.k === "chimney"), leg = ROUTE[i]!;
+    const c = leg.c as [number, number], yaw = (Number(leg.yaw) * Math.PI) / 180, nx = Math.sin(yaw), nz = Math.cos(yaw), y0 = ROUTE[i - 1]!.p[1];
+    // Hacia el fondo: alejándose de por donde se viene.
+    const from = ROUTE[i - 2]!.p, deep = (c[0] - from[0]) * nz - (c[1] - from[2]) * nx > 0 ? 1 : -1;
+    const got = ([[0, 0], [1, 0], [-1, 0], [0, deep]] as const).map(([out, along]) => {
+      let up = 0, fell = 0;
+      for (let k = 0; k < 6; k++) {
+        let last = -1;
+        const r = live([c[0] + nz * (k - 2.5) * 0.15 + nx * 0.1, y0 + 0.02, c[1] - nx * (k - 2.5) * 0.15 + nz * 0.1], (s) => {
+          const jump = s.t - last > 0.25;
+          if (jump) last = s.t;
+          const go = s.t < 0.25 && !out && !along ? 1 : out;
+          return { x: nx * go + nz * along, z: nz * go - nx * along, jump };
+        }, (s) => (s.b.y < y0 - 5 ? false : s.b.grounded && s.b.y > leg.p[1] - 0.3 ? true : undefined), { secs: 12 });
+        if (r) up++;
+        if (r === false) fell++;
+      }
+      return { up: up / 6, fell };
+    });
+    check(got.slice(0, 3).every((g) => g.up === 1), `la chimenea se sube dándole a saltar, se deje el joystick quieto o hacia cualquier pared (${got.slice(0, 3).map((g) => pct2(g.up)).join(", ")})`);
+    check(got[3]!.fell === 0, `y corriendo hacia el fondo no se sale por el otro lado (sube el ${pct2(got[3]!.up)})`);
+  }
+
+  // Soltar es pararse: quien cae corriendo en algo y suelta el joystick a un palmo del borde se queda.
+  {
+    const i = ROUTE.findIndex((l) => l.k === "wallrun" && l.on === "billboard") , [x, y, z] = ROUTE[i]!.p;
+    let stay = 0, n = 0;
+    for (let a = 0; a < 16; a++) {
+      const dx = Math.sin((a * Math.PI) / 8), dz = Math.cos((a * Math.PI) / 8);
+      let end = y;
+      live([x, y + 0.02, z - 0.7], (s) => ({ x: s.t < 0.06 ? dx : 0, z: s.t < 0.06 ? dz : 0, jump: false }), (s) => {
+        end = s.b.y;
+        return undefined;
+      }, { secs: 1.2, v: [dx * 6.4, 0, dz * 6.4] });
+      n++;
+      if (end > y - 0.5) stay++;
+    }
+    check(stay === n, `al soltar se para antes del borde, corra hacia donde corra (${stay} de ${n})`);
+  }
+
+  // Dos toques al salto para coger la tirolina: el segundo no la suelta.
+  {
+    const i = ROUTE.findIndex((l) => l.k === "zip"), A = ROUTE[i]!.p;
+    let far = 0, dropped = false;
+    live([A[0], ROUTE[i - 1]!.p[1] + 0.02, A[2]], (s) => ({ x: 0, z: 0, jump: [0.1, 0.3, 0.45].some((t) => Math.abs(s.t - t) < 0.009) }), (s) => {
+      if (s.pk.move === "zip") far = s.pk.zs;
+      else if (far > 0 && far < 12) dropped = true;
+      return undefined;
+    }, { secs: 4 });
+    check(far > 12 && !dropped, `dándole dos veces al salto no se suelta de la tirolina (${far.toFixed(0)} m)`);
+  }
+}
+
+/* ------------------------------------------------------------------ */
 console.log("Cada escenario, más difícil:");
 /* ------------------------------------------------------------------ */
 {
-  const N = 40;
+  const N = 30;
+  const falls = ROUTE.map(() => 0), tries = ROUTE.map(() => 0);
   const mean = [0, 1, 2, 3, 4].map((s) => {
     let n = 0;
-    for (let k = 1; k <= N; k++) n += session(ROUTE, k, marks[s]!, marks[s + 1]!, { clumsy: 2 }).falls.reduce((a, b) => a + b, 0);
-    return n / N;
+    for (const hands of [HANDS.keys, HANDS.phone]) for (let k = 1; k <= N; k++) {
+      const r = session(ROUTE, k, marks[s]!, marks[s + 1]!, { clumsy: 1.5, hands });
+      for (let i = marks[s]!; i < marks[s + 1]!; i++) {
+        n += r.falls[i]!;
+        falls[i]! += r.falls[i]!;
+        tries[i]! += r.tries[i]!;
+      }
+    }
+    return n / (2 * N);
   });
   console.log(`    caídas de media de quien acaba de llegar: ${mean.map((m, i) => `${i + 1}: ${m.toFixed(2)}`).join(" · ")}`);
-  check(mean[0]! < 0.3 && mean[1]! < 1, "los dos primeros los sube cualquiera");
+  check(mean[0]! < 0.2 && mean[1]! < 0.5, "los dos primeros los sube cualquiera");
   check(mean.every((m, i) => !i || m > mean[i - 1]! * 1.2), "cada uno cuesta más que el de antes");
-  check(mean[4]! > 2.5, "y la azotea es para tryhards");
+  check(mean[4]! > 0.9, "y la azotea, la que más");
+  const worst = ROUTE.map((_, i) => falls[i]! / Math.max(1, tries[i]!)).reduce((a, v, i) => (v > a[1] ? [i, v] : a), [0, 0] as [number, number]);
+  check(worst[1] < 0.35, `ningún salto es una lotería: el que peor, el ${worst[0]} (${String(ROUTE[worst[0]]!.on)}), falla el ${pct2(worst[1])}`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -336,6 +472,86 @@ console.log("El montacargas y la marca:");
   const seat = findSeat(AX + sx + 0.6, AZ + sz, 1.8, 200);
   check(!!seat && Math.hypot(seat.x - AX - sx, seat.z - AZ - sz) < 0.5 && sy > 200, "arriba del todo hay donde sentarse");
   check(findSeat(AX + sx, AZ + sz, 1.0, 0) === null, "y desde la calle, no");
+}
+
+/* ------------------------------------------------------------------ */
+console.log("La cámara, subiendo:");
+/* ------------------------------------------------------------------ */
+{
+  // La que da la vuelta con quien sube (climbTurn) y la que no se mete detrás de la pared (climbAside).
+  const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+  const deg = (r: number) => Math.round((r * 180) / Math.PI);
+  const climb = (assist: boolean) => {
+    let yaw = 0, was = true, manual = 0, big = 0, n = 0, fast = 0, midair = 0, past = 0, near = Infinity, air = 0, bounces = gadgetFx.bounce.n;
+    const cam = { x: 0, z: 0 };
+    const r = play(ROUTE, {
+      each: (b, pk, dt) => {
+        climbFrame(b, pk, dt);
+        const turned = assist ? climbTurn(b, pk, dt, false, yaw) : 0;
+        yaw += turned;
+        fast = Math.max(fast, Math.abs(turned) / dt);
+        const held = b.grounded || pk.move !== "none" || gadgetFx.lift;
+        if (gadgetFx.bounce.n !== bounces) air = -99; // botando no se llega a pisar: ahí sí gira
+        bounces = gadgetFx.bounce.n;
+        air = held ? 0 : air + dt;
+        if (air > 0.35) midair = Math.max(midair, Math.abs(turned) / dt);
+        if (pk.move === "wallrun") {
+          // Por la pared: no mira más allá de ella, y la cámara (a la distancia de siempre) queda por delante de su cara.
+          const over = wrap(yaw - Math.atan2(-pk.dx, -pk.dz)) * Math.sign(turned || 1);
+          if (turned) past = Math.max(past, over);
+          cam.x = b.x + Math.sin(yaw + 0.35) * 4.2;
+          cam.z = b.z + Math.cos(yaw + 0.35) * 4.2;
+          climbAside(pk, cam, dt);
+          if (pk.t > 0.15) near = Math.min(near, cam.x * pk.nx + cam.z * pk.nz - pk.wallD + BODY_RADIUS);
+        } else climbAside(pk, cam, dt);
+        const off = !b.grounded && pk.move === "none";
+        if (off && was && Math.hypot(b.vx, b.vz) > 2) {
+          const h = Math.atan2(-b.vx, -b.vz), e = Math.abs(wrap(h - yaw));
+          manual += e;
+          n++;
+          if (e > 0.5) big++;
+          yaw = h;
+        }
+        was = !off;
+      },
+    });
+    return { r, manual, big, n, fast, midair, past, near };
+  };
+  const alone = climb(false), helped = climb(true);
+  check(helped.r.done && helped.manual < alone.manual * 0.65 && helped.big < alone.big * 0.6, `subiendo, la cámara da la vuelta con uno: a mano hay que girarla ${deg(helped.manual)}° en toda la torre, no ${deg(alone.manual)}°`);
+  check(helped.fast < 2.3 && helped.midair < 0.05, `gira con calma (${deg(helped.fast)}°/s como mucho) y nunca a mitad de un salto, que lo torcería`);
+  check(helped.past < 0.03, `corriendo por una pared, hasta mirar a lo largo de ella y no más (${deg(helped.past)}°): el salto con el que se acaba va por ahí`);
+  check(helped.near > 0.05, `y aunque se mire hacia el sitio que viene, la cámara no se mete en la pared (${helped.near.toFixed(2)} m de su cara)`);
+  // Un salto de sitio (el montacargas) o moverla uno: se queda como esté.
+  const pk = createParkour(), b = createBody(AX + 9, 60, AZ);
+  let yaw = 1;
+  const stand = (x: number, z: number, secs: number, touched = false) => {
+    let turned = 0;
+    for (let i = 0; i < secs * 60; i++) {
+      b.x += (x - b.x) * 0.12;
+      b.z += (z - b.z) * 0.12;
+      b.grounded = true;
+      clock += 1000 / 60;
+      climbFrame(b, pk, 1 / 60);
+      const d = climbTurn(b, pk, 1 / 60, touched, yaw);
+      yaw += d;
+      turned += d;
+    }
+    return turned;
+  };
+  stand(AX + 9, AZ, 0.5);
+  b.x = AX - 9;
+  const lift = stand(AX - 9, AZ, 0.5);
+  const mine = stand(AX - 6.4, AZ + 6.4, 0.6, true);
+  stand(AX - 6.4, AZ + 6.4, 0.8);
+  const hers = stand(AX, AZ + 9, 1.2);
+  check(lift === 0 && mine === 0 && Math.abs(hers) > 0.5, `al llegar de un salto no gira (${deg(lift)}°), y mientras la mueve quien juega manda él (${deg(mine)}°; al dejarla, ${deg(hers)}°)`);
+  // Más lejos, sobre todo en un móvil de pie: hay que ver el sitio siguiente.
+  for (let i = 0; i < 400; i++) climbFrame(b, pk, 1 / 60);
+  const upright = climbFar(0.46), wide = climbFar(1.78);
+  b.x = AX + 60;
+  for (let i = 0; i < 400; i++) climbFrame(b, pk, 1 / 60);
+  check(upright > 1.6 && wide > 1.2 && wide < 1.3 && Math.abs(climbFar(0.46) - 1) < 0.01, `va más lejos subiendo (×${wide.toFixed(2)}; ×${upright.toFixed(2)} con el móvil de pie), y fuera de la torre como siempre`);
 }
 
 /* ------------------------------------------------------------------ */

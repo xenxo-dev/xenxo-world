@@ -42,7 +42,7 @@ R = 9.8                   # por dónde va la ruta: las puntas de cada cosa caen 
 STAGE = 40.0              # metros de cada escenario
 TOP = 200.0
 MAST = 1.15               # medio lado de la grúa
-WIDE = (1.15, 2.2, 1.6, 1.8, 1.7)   # lo que se ensanchan los huecos en cada escenario
+WIDE = (1.15, 2.2, 1.9, 1.8, 2.0)   # lo que se ensanchan los huecos en cada escenario
 DECK = 5.0                # del eje al borde de los rellanos
 
 
@@ -303,10 +303,10 @@ def stage2(pl: Plan, a0: float) -> None:
     t.put("stove", 4.2, 45.4, 1.4, up=11.0, sound="hot", flip=True)
     t.put("pan", 16.0, 49.0, 1.4, along="d", flip=True)
     # Los platos: giran cada vez más deprisa y son cada vez más pequeños.
-    t.move("plato1", "plate", 10.0, 49.8, 1.6, {"kind": "spin", "period": 4.2, "turn": 1})
-    t.move("plato2", "plate", 8.4, 51.1, 1.8, {"kind": "spin", "period": 3.6, "turn": -1})
-    t.move("plato3", "plate", 7.0, 52.4, 1.9, {"kind": "spin", "period": 3.0, "turn": 1})
-    t.put("cake", 10.5, 53.6, 1.8)
+    t.move("plato1", "plate", 8.4, 49.8, 1.8, {"kind": "spin", "period": 3.6, "turn": 1})
+    t.move("plato2", "plate", 6.9, 51.1, 1.9, {"kind": "spin", "period": 3.0, "turn": -1})
+    t.move("plato3", "plate", 5.7, 52.4, 2.0, {"kind": "spin", "period": 2.5, "turn": 1})
+    t.put("cake", 10.5, 53.5, 1.6)
     t.put("toaster", 1.0, 54.1, 1.5, up=14.8, sound="toaster", flip=True)
     t.put("dining_table", 2.0, 60.8, 1.6, flip=True)
     # La tetera, al lado de la mesa: su vapor sube diez metros.
@@ -317,16 +317,22 @@ def stage2(pl: Plan, a0: float) -> None:
     pl.go("wind", x, 60.8, z, on="vapor", top=70.6)
     t.a, t.half, t.y = a, 0.6, 70.0
     t.put("pot", 7.6, 69.6, 2.1)
-    t.move("cajon1", "drawer", 1.0, 70.9, 1.4, {"kind": "line", "to": ("out", -2.0), "period": 4.0, "hold": 0.12}, flip=True, hint={})
-    t.move("cajon2", "drawer", 1.0, 72.2, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 4.0, "hold": 0.12, "phase": 0.33}, flip=True, hint={})
-    t.move("cajon3", "drawer", 1.0, 73.5, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 4.0, "hold": 0.12, "phase": 0.66}, flip=True, hint={})
+    t.move("cajon1", "drawer", 1.0, 70.9, 1.4, {"kind": "line", "to": ("out", -2.0), "period": 3.4, "hold": 0.12}, flip=True, hint={})
+    t.move("cajon2", "drawer", 1.0, 72.2, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 3.4, "hold": 0.12, "phase": 0.33}, flip=True, hint={})
+    t.move("cajon3", "drawer", 1.0, 73.5, 1.3, {"kind": "line", "to": ("out", -2.0), "period": 3.4, "hold": 0.12, "phase": 0.66}, flip=True, hint={})
     t.put("croissant", 18.0, 74.2, 1.6, up=15.2, sound="soft")
 
 
-def wallrun(pl: Plan, t: Track, before: dict, after: dict, size: tuple[float, float, float], look: str, side: str = "in", lift: float = 0.2, off: float = 0.56) -> dict:
+#: Lo que empieza una pared antes del borde del que se sale (m): al lado de lo que se pisa, que su canto no quede delante.
+OVER = 1.9
+
+
+def wallrun(pl: Plan, t: Track, before: dict, after: dict, size: tuple[float, float, float], look: str, lift: float = 0.2, off: float = 0.56) -> dict:
     """
     Una pared por la que se cruza corriendo de `before` a `after`: a `off` m de la línea que va del
-    borde de una al de la otra, por dentro (del lado de la grúa) o por fuera. `size`: largo, alto y fondo.
+    borde de una al de la otra, por fuera de la curva: quien sale corriendo recto se la encuentra al lado
+    y ella lo lleva (por dentro había que girar hacia ella justo en el borde). Y empieza antes del borde:
+    así no se le ve el canto de frente. `size`: largo, alto y fondo.
     """
     dx, dz = before["dir"]
     ax, az = before["x"] + dx * before["len"] / 2, before["z"] + dz * before["len"] / 2
@@ -336,12 +342,11 @@ def wallrun(pl: Plan, t: Track, before: dict, after: dict, size: tuple[float, fl
     ux, uz = (bx - ax) / d, (bz - az) / d
     mx, mz = (ax + bx) / 2, (az + bz) / 2
     nx, nz = -uz, ux
-    if (AX - mx) * nx + (AZ - mz) * nz < 0:
-        nx, nz = -nx, -nz
-    if side == "out":
+    if (AX - mx) * nx + (AZ - mz) * nz > 0:
         nx, nz = -nx, -nz
     L, H, D = size
-    x, z = mx + nx * (off + D / 2), mz + nz * (off + D / 2)
+    s = L / 2 - OVER   # del borde al medio de la pared
+    x, z = ax + ux * s + nx * (off + D / 2), az + uz * s + nz * (off + D / 2)
     # Su frente (+Z) mira hacia quien corre.
     yaw = math.degrees(math.atan2(-nx, -nz)) % 360
     y0 = min(before["top"], after["top"]) + lift
@@ -370,7 +375,7 @@ def lamp(pl: Plan, mid: str, x: float, y: float, z: float, yaw: float, length: f
 def stage3(pl: Plan, a0: float) -> None:
     """El salón: se corre por los cuadros, se esquivan las lámparas y se va deprisa por los libros, que ceden."""
     t = Track(pl, 3, a0, 1, 80.0, r=8.2)
-    t.put("coffee_table", 4.0, 80.7, 0.0, r=8.9, along="d")
+    t.put("coffee_table", 4.0, 80.6, 0.0, r=8.9, along="d")
     # El sofá: se entra por un brazo, se corre por los cojines y se sale saltando el otro.
     f = t.put("sofa", 3.2, 81.7, 1.5, go=None)
     dx, dz = f["dir"]
@@ -378,17 +383,17 @@ def stage3(pl: Plan, a0: float) -> None:
         pl.go("run", f["x"] + dx * d, 81.7 + up, f["z"] + dz * d, on="sofa")
     a = t.put("tv_wood", 5.0, 83.9, 1.5)
     b = t.put("commode", 1.25, 83.6, 7.2)
-    wallrun(pl, t, a, b, (5.9, 4.5, 0.2), "painting1")
+    wallrun(pl, t, a, b, (7.6, 4.5, 0.2), "painting1")
     u = t.put("ukulele", 14.0, 84.8, 1.5, along="d", flip=True, hint={"near": 1.0})
     # La lámpara cruza por encima del mástil del ukelele, que es por donde se va en equilibrio.
     dx, dz = u["dir"]
     lx, lz = u["x"] + dx * 1.6, u["z"] + dz * 1.6
-    lamp(pl, "lampara1", lx, 85.95, lz, u["a"] - 90, 6.5, 40, 3.4, 0.0, stage=3)
+    lamp(pl, "lampara1", lx, 85.95, lz, u["a"] - 90, 6.5, 40, 3.0, 0.0, stage=3)
     pl.route[-1]["clear"] = "lampara1"
     t.put("boombox", 5.5, 86.0, 1.5)
-    t.put("bust", 8.0, 87.3, 1.8)
+    t.put("bust", 7.2, 87.3, 1.85)
     for k in range(6):
-        t.move(f"libro{k + 1}", "book", 1.0, 88.3 + 0.95 * k, 1.5 if k else 1.7, crumble={"after": 0.8, "back": 4.0}, dr=(0.4 if k % 2 else -0.4), twist=8 if k % 2 else -8, tint=k)
+        t.move(f"libro{k + 1}", "book", 1.0, 88.3 + 0.95 * k, 1.85 if k else 1.8, crumble={"after": 0.55, "back": 4.0}, dr=(0.9 if k % 2 else -0.8), twist=8 if k % 2 else -8, tint=k)
     t.put("tv_grey", 6.0, 94.2, 1.6)
     # El ventilador: tumbado, sopla hacia arriba y sube once metros.
     f = t.put("boxfan", 1.0, 94.4, 1.6, go=None)
@@ -407,12 +412,12 @@ def stage3(pl: Plan, a0: float) -> None:
     t.put("ottoman", 3.6, 101.0, 0.6, up=13.6, sound="soft")
     a = t.put("round_table", 2.6, 106.6, 1.5)
     b = t.put("cabinet_white", 2.8, 106.4, 7.4)
-    wallrun(pl, t, a, b, (6.0, 4.6, 0.2), "painting2", side="out")
-    t.put("clock", 2.9, 109.9, 1.0, hint={"wall": 1})
-    t.move("reloj1", "clock_wall", 10.5, 111.0, 1.7, {"kind": "spin", "period": 5, "turn": 1})
+    wallrun(pl, t, a, b, (7.8, 4.6, 0.2), "painting2")
+    t.put("clock", 2.9, 109.2, 1.0, hint={"wall": 1})
+    t.move("reloj1", "clock_wall", 7.4, 110.6, 1.9, {"kind": "spin", "period": 3.6, "turn": 1})
     # (Con el palo corto: por debajo pasa quien sale del ventilador hacia la estantería.)
-    t.move("reloj2", "clock_wall", 10.5, 112.2, 1.8, {"kind": "spin", "period": 4.4, "turn": -1}, pole=0.5)
-    t.put("alarm", 19.0, 113.4, 1.7, up=16.4, sound="bell")
+    t.move("reloj2", "clock_wall", 6.2, 111.9, 2.0, {"kind": "spin", "period": 3.0, "turn": -1}, pole=0.5)
+    t.put("alarm", 19.0, 113.2, 1.7, up=16.4, sound="bell")
 
 
 def stage4(pl: Plan, a0: float) -> None:
@@ -420,16 +425,16 @@ def stage4(pl: Plan, a0: float) -> None:
     t = Track(pl, 4, a0, -1, 120.0, r=8.2)
     t.put("duck", 11.5, 121.5, 0.0, r=8.9, along="d", up=10.5, sound="squeak")
     t.move("diana", "dartboard", 8.5, 124.6, 1.8, {"kind": "spin", "period": 5, "turn": -1})
-    t.put("bat", 7.5, 125.5, 1.5, along="d", hint={"near": 0.9})
-    t.move("cubo1", "block", 1.0, 125.6, 1.9, {"kind": "line", "to": ("up", 2.6), "period": 5.0, "hold": 0.08}, hint={"rise": 1.5})
-    t.move("cubo2", "block", 1.0, 127.4, 1.9, {"kind": "line", "to": ("up", 2.6), "period": 5.0, "hold": 0.08, "phase": 0.45}, hint={"rise": 1.5})
-    t.move("cubo3", "block", 1.0, 129.2, 1.9, {"kind": "line", "to": ("up", 2.6), "period": 5.0, "hold": 0.08, "phase": 0.9}, hint={"rise": 1.5})
+    t.put("bat", 9.0, 125.5, 1.4, along="d", hint={"near": 0.9})
+    t.move("cubo1", "block", 1.0, 125.6, 1.4, {"kind": "line", "to": ("up", 2.4), "period": 4.8, "hold": 0.08}, hint={"rise": 1.5})
+    t.move("cubo2", "block", 1.0, 127.4, 1.65, {"kind": "line", "to": ("up", 2.4), "period": 4.8, "hold": 0.08, "phase": 0.5}, hint={"rise": 1.5})
+    t.move("cubo3", "block", 1.0, 129.2, 1.65, {"kind": "line", "to": ("up", 2.4), "period": 4.8, "hold": 0.08, "phase": 0.0}, hint={"rise": 1.5})
     for k in range(5):
-        t.move(f"ficha{k + 1}", "domino", 1.0, 131.0 + 0.55 * k, 2.1, crumble={"after": 0.6, "back": 4.0}, dr=(0.7 if k % 2 else -0.5))
+        t.move(f"ficha{k + 1}", "domino", 1.0, 131.0 + 0.55 * k, 2.1 if k else 1.5, crumble={"after": 0.5, "back": 4.0}, dr=(0.9 if k % 2 else -0.7))
     # El tren: da la vuelta entera por fuera de todo; se coge en un andén y se baja más adelante.
     c = t.put("cassette", 14.0, 133.9, 1.8)
     a0 = t.a
-    ids = train(pl, 134.6, TRAIN_R, 20.0)
+    ids = train(pl, 134.6, TRAIN_R, 17.5)
     pl.go("train", *polar3(a0, TRAIN_R, 134.6), on="tren", mover=ids, reach=3.3, rise=1.4, max=24, stand=[round(v, 2) for v in polar(a0, c["r"] + c["wid"] / 2 - 0.4)])
     a1 = a0 - 105
     pl.go("ride", *polar3(a1 + 6, TRAIN_R, 134.6), on="tren", mover=ids, until=round(a1 % 360, 1), max=20)
@@ -440,18 +445,19 @@ def stage4(pl: Plan, a0: float) -> None:
     t.put("chair_school", 3.6, 138.6, 1.5, flip=True)
     t.put("desk", 3.8, 141.5, 0.9, flip=True)
     # El columpio: se coge cuando viene y se suelta al otro lado.
-    t.move("columpio", "swing_seat", 1.0, 141.2, 4.7, None)
-    pl.movers[-1]["mover"] = {"kind": "swing", "period": 5.4, "phase": 0.0, "length": 9.0, "angle": 24}
-    pl.route[-1].update(mover="columpio", reach=round(t.gap + 1.25 + 1.6 - 3.66, 2), rise=1.7)
-    t.half = 1.25 + 3.1
-    e = t.put("elephant", 30.0, 142.8, 1.2)
-    pl.route[-1]["wait"] = round(t.gap + 1.25 + e["len"] / 2 + 0.6, 2)
+    seat = TRASTOS["swing_seat"].w / 2
+    t.move("columpio", "swing_seat", 1.0, 141.2, 4.4, None)
+    pl.movers[-1]["mover"] = {"kind": "swing", "period": 5.8, "phase": 0.0, "length": 9.0, "angle": 24}
+    pl.route[-1].update(mover="columpio", reach=round(t.gap + seat + 1.6 - 3.66, 2), rise=1.7)
+    t.half = seat + 3.1
+    e = t.put("elephant", 40.0, 142.6, 0.9)
+    pl.route[-1]["wait"] = round(t.gap + seat + e["len"] / 2 + 0.6, 2)
     b = t.put("chess", 9.4, 143.9, 1.8)
     # La pelota: cruza por mitad del tablero.
     lamp(pl, "pelota", b["x"], 145.35, b["z"], b["a"] - 90, 8.0, 42, 3.1, 0.25, look="ball", hit=1.15, stage=4)
     pl.route[-1]["clear"] = "pelota"
     t.put("cassette", 14.0, 145.0, 1.6, along="d")
-    t.put("stool", 4.2, 147.6, 0.9)
+    t.put("stool", 3.6, 147.6, 0.9)
     t.put("block", 1.0, 148.9, 1.6)
     t.put("pillow", 7.5, 149.9, 1.8, up=17.8, sound="soft")
 
@@ -483,36 +489,45 @@ def train(pl: Plan, top: float, r: float, period: float) -> list[str]:
     return ids
 
 
+GUST = {"every": 6.0, "on": 2.2, "phase": 0.0}   # las rachas de las antenas
+
+
+def gusty(pl: Plan, n: dict, gust: dict) -> None:
+    """Rachas de lado, hacia fuera, a lo largo de una viga: se espera a que pasen o se va agachado."""
+    ox, oz = math.sin(math.radians(n["a"])), math.cos(math.radians(n["a"]))
+    pl.wind(n["x"], n["top"] - 0.6, n["top"] + 3.4, n["z"], n["len"] / 2, 3.0, (ox * 9, 0, oz * 9), yaw=n["yaw"], gust=gust, look="gust")
+    pl.route[-1]["gust"] = pl.route[-2]["gust"] = gust
+
+
 def stage5(pl: Plan, a0: float) -> None:
     """La azotea: viento, cosas pequeñas y huecos largos. Aquí ya no se perdona casi nada."""
     t = Track(pl, 5, a0, 1, 160.0, r=8.2)
     t.put("aircon", 4.0, 161.0, 0.0, r=8.8)
     # La antena: una viga con rachas de lado (cada seis segundos, dos).
     n = t.put("antenna", 1.0, 161.6, 1.6, hint={"near": 0.8})
-    ox, oz = math.sin(math.radians(n["a"])), math.cos(math.radians(n["a"]))
-    pl.wind(n["x"], 161.0, 165.0, n["z"], n["len"] / 2, 3.0, (ox * 9, 0, oz * 9), yaw=n["yaw"], gust={"every": 6.0, "on": 2.2, "phase": 0.0}, look="gust")
-    pl.route[-1]["gust"] = {"every": 6.0, "on": 2.2, "phase": 0.0}
-    pl.route[-2]["gust"] = {"every": 6.0, "on": 2.2, "phase": 0.0}
+    gusty(pl, n, GUST)
     for k in range(5):
-        t.move(f"teja{k + 1}", "tile", 1.0, 162.4 + 0.9 * k, 2.4 if k else 1.9, crumble={"after": 0.5, "back": 4.0}, dr=(0.8 if k % 2 else -0.6))
+        t.move(f"teja{k + 1}", "tile", 1.0, 162.4 + 0.9 * k, 2.15 if k else 1.7, crumble={"after": 0.38, "back": 4.0}, dr=(0.9 if k % 2 else -0.7))
     # La chimenea: dos tiros a metro y medio; de uno a otro rebotando, y arriba.
     t.put("utility", 2.7, 167.0, 2.2)
     chimney(pl, t, 1.7)
     # Las aspas del ventilador de techo, como un tiovivo.
-    fan(pl, t, "aspas", 173.0, 4.8, 9.0)
+    fan(pl, t, "aspas", 173.0, 4.8, 6.6)
     t.put("aircon", 3.6, 173.8, 1.0, hint={"blades": "aspas"})
     t.put("propane", 5.4, 174.6, 3.5, up=16.4, sound="rocket")
-    t.put("stool", 3.4, 182.6, 2.2, hint={"near": 0.8})
-    t.move("cubo_a", "bucket", 1.0, 183.4, 2.0, {"kind": "line", "to": ("along", 3.6), "period": 4.6, "hold": 0.08}, hint={})
+    t.put("stool", 3.0, 182.6, 2.2, hint={"near": 0.8})
+    t.move("cubo_a", "bucket", 1.0, 183.4, 1.2, {"kind": "line", "to": ("along", 3.6), "period": 4.0, "hold": 0.06}, hint={})
     t.half += 3.6
-    t.move("cubo_b", "bucket", 1.0, 184.6, 2.0, {"kind": "line", "to": ("up", 3.0), "period": 4.6, "hold": 0.08, "phase": 0.5}, hint={"rise": 1.4})
+    t.move("cubo_b", "bucket", 1.0, 184.6, 1.6, {"kind": "line", "to": ("up", 3.0), "period": 4.0, "hold": 0.06, "phase": 0.5}, hint={"rise": 1.4})
     a = t.put("utility", 2.7, 186.6, 1.8)
-    b = t.put("aircon", 3.4, 186.2, 7.8)
-    wallrun(pl, t, a, b, (7.0, 4.6, 0.3), "billboard", side="out")
-    t.put("antenna", 1.0, 187.2, 1.8, hint={"near": 0.8})
-    f = t.put("boxfan", 1.0, 187.4, 1.8, go=None)
-    pl.wind(f["x"], 187.4, 198.6, f["z"], 1.25, 1.25, (0, 9.4, 0), look="air")
-    pl.go("wind", f["x"], 187.6, f["z"], on="corriente", top=198.4)
+    b = t.put("aircon", 3.4, 186.2, 8.8)
+    wallrun(pl, t, a, b, (8.2, 4.6, 0.3), "billboard")
+    n = t.put("antenna", 1.0, 187.2, 1.8, hint={"near": 0.8})
+    gusty(pl, n, {**GUST, "phase": 0.4})
+    t.put("stool", 3.0, 187.8, 1.7, hint={"near": 0.8})
+    f = t.put("boxfan", 1.0, 188.0, 1.6, go=None)
+    pl.wind(f["x"], 188.0, 201.6, f["z"], 1.25, 1.25, (0, 9.4, 0), look="air")
+    pl.go("wind", f["x"], 188.2, f["z"], on="corriente", top=201.0)
 
 
 def chimney(pl: Plan, t: Track, gap: float) -> None:
@@ -529,6 +544,11 @@ def chimney(pl: Plan, t: Track, gap: float) -> None:
         pl.box(x, y0 - 1.5 + (H + 1.5) / 2, z, depth / 2, (H + 1.5) / 2, thick / 2, yaw)
         pl.walls.append({"look": "chimney", "size": [depth, H + 1.5, thick], "x": x, "y": y0 - 1.5, "z": z, "yaw": yaw, "stage": 5})
         ends.append((x, z))
+    # Y otro cerrando el fondo: quien entra corriendo no se sale por el otro lado.
+    back = 1.1
+    bx, bz = polar(a + t.turn * math.degrees(math.atan2(depth / 2 + back / 2, t.r)), t.r)
+    pl.box(bx, y0 - 1.5 + (H + 1.5) / 2, bz, back / 2, (H + 1.5) / 2, gap / 2, yaw)
+    pl.walls.append({"look": "chimney", "size": [back, H + 1.5, gap], "x": bx, "y": y0 - 1.5, "z": bz, "yaw": yaw, "stage": 5})
     # El suelo de en medio (donde se empieza a rebotar).
     x, z = polar(a, t.r)
     pl.box(x, y0 - 0.15, z, depth / 2, 0.15, gap / 2, yaw)
@@ -693,6 +713,14 @@ FAN_ROD = 5.4    # el ventilador de techo cuelga de un tubo largo: por debajo de
 RAIL_ARMS = (150, 175, 200, 225, 250)
 
 
+def hint_at(pl: Plan, on: str, dy: float) -> tuple[tuple, tuple]:
+    """El cartel de una pista: desde dónde se lee (el sitio de antes) y dónde va."""
+    k = next(i for i, leg in enumerate(pl.route) if leg.get("on") == on)
+    p, q = pl.route[k - 1]["p"], pl.route[k]["p"]
+    sx, sz = polar(ang(p) + ((ang(q) - ang(p) + 540) % 360 - 180) * 0.75, R - 3.4)
+    return tuple(p), (sx, p[1] + dy, sz)
+
+
 def clutter(pl: Plan) -> None:
     """Trastos al otro lado de por donde va la ruta a esa altura, entre ella y la grúa."""
     def at_height(y: float) -> float:
@@ -707,6 +735,11 @@ def clutter(pl: Plan) -> None:
         return ang(prev["p"])
 
     riders = [tuple(w["p"][c] + w["to"][c] * k / 40 for c in range(3)) for w in pl.zips for k in range(41)]
+    # De los ojos de quien va a leer una pista a su cartel.
+    views = []
+    for on, dy, _ in HINTS:
+        (x0, y0, z0), (x1, y1, z1) = hint_at(pl, on, dy)
+        views += [(x0 + (x1 - x0) * k / 12, y0 + 1.9 + (y1 - y0 - 1.9) * k / 12, z0 + (z1 - z0) * k / 12) for k in range(13)]
     for n, items in CLUTTER.items():
         for i, (name, scale) in enumerate(items):
             top = STAGE * (n - 1) + 7.5 + 4.3 * i
@@ -714,13 +747,16 @@ def clutter(pl: Plan) -> None:
             a = at_height(top) + 180 + (28 if i % 2 else -28)
             r = 5.2 + 0.35 * (i % 3)
             size = 0.55 * math.hypot(t.w, t.d) * scale
-            # Fuera de por donde pasa quien va en la tirolina (cuelga dos metros por debajo del cable).
+            low = top - t.top * t.h * scale
+            # Fuera de por donde pasa quien va en la tirolina (cuelga dos metros por debajo del cable) y sin tapar una pista.
             for k in range(14):
                 x, z = polar(a, r)
-                if all(math.hypot(x - q[0], z - q[2]) > size + 0.9 or q[1] + 0.4 < top - t.top * t.h * scale or q[1] - 2.6 > top + 0.8 for q in riders):
+                if all(math.hypot(x - q[0], z - q[2]) > size + 0.9 or q[1] + 0.4 < low or q[1] - 2.6 > top + 0.8 for q in riders) and all(
+                    math.hypot(x - q[0], z - q[2]) > size + 0.4 or q[1] < low - 0.5 or q[1] > low + t.h * scale + 0.5 for q in views
+                ):
                     break
                 a += 25
-            pl.model(name, scale, x, z, top - t.top * t.h * scale, a + (20 if i % 2 else -15), stage=n, clutter=True)
+            pl.model(name, scale, x, z, low, a + (20 if i % 2 else -15), stage=n, clutter=True)
 
 
 def dress(pl: Plan) -> None:
@@ -783,6 +819,17 @@ def headroom(pl: Plan) -> list[str]:
         return low - y
 
     out = []
+    for w in pl.winds:
+        # Un chorro que sube: nada por medio, de abajo a donde se queda uno flotando (y su cabeza).
+        x, y, z = w["p"]
+        if w["v"][1] < 4:
+            continue
+        y0, y1 = y - w["half"][1] + 1.0, y + w["half"][1] + 1.8
+        for cx, cy, cz, hx, hy, hz, yaw in solid:
+            lx, lz = rot(-yaw, x - cx, z - cz)
+            if cy + hy > y0 and cy - hy < y1 and abs(lx) < hx + 1.1 and abs(lz) < hz + 1.1:
+                out.append(f"el chorro de y={y - w['half'][1]:.1f} se da con algo a los {cy - hy:.1f} m")
+                break
     for i, leg in enumerate(pl.route):
         x, y, z = leg["p"]
         q = pl.route[i + 1]["p"] if i + 1 < len(pl.route) else None
@@ -971,11 +1018,8 @@ def signs(pl: Plan) -> list[dict]:
                     "max_distance": 26 if i else 40, "mount": "mast", "stage": i + 1, "plate": [3.0, 1.45]})
     # Lo nuevo de cada escenario, justo antes de hacerlo.
     for on, dy, text in HINTS:
-        k = next(i for i, leg in enumerate(pl.route) if leg.get("on") == on)
-        p, q = pl.route[k - 1]["p"], pl.route[k]["p"]
-        aa = ang(p) + ((ang(q) - ang(p) + 540) % 360 - 180) * 0.75
-        sx, sz = polar(aa, R - 3.4)
-        out.append({"text": text, "p": [round(sx, 2), round(p[1] + dy, 2), round(sz, 2)], "yaw": round(look(p, (sx, 0, sz)) % 360, 1), "size": 0.2, "width": 2.6,
+        p, (sx, sy, sz) = hint_at(pl, on, dy)
+        out.append({"text": text, "p": [round(sx, 2), round(sy, 2), round(sz, 2)], "yaw": round(look(p, (sx, 0, sz)) % 360, 1), "size": 0.2, "width": 2.6,
                     "max_distance": 17, "mount": "arm", "stage": int(p[1] // STAGE) + 1, "plate": [2.9, 0.75]})
     # Arriba del todo, junto a la silla.
     sx, sz = polar(-140, 3.4)
@@ -1037,13 +1081,14 @@ def write_activities(path: str = ACTIVITIES, pl: Plan | None = None) -> None:
         f.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-#: Una pista la primera vez que sale cada cosa: (en qué tramo, a qué altura del cartel, texto).
+#: Una pista la primera vez que sale cada cosa: (en qué tramo, a qué altura del cartel —que no tape lo que hay que mirar—, texto).
 HINTS = [
     ("daybed", 1.7, {"es": "Las camas botan.", "en": "Beds bounce."}),
     ("vapor", 1.9, {"es": "El vapor te sube.", "en": "The steam lifts you."}),
     ("painting1", 1.9, {"es": "Salta junto al cuadro y corre por él.", "en": "Jump next to the painting and run along it."}),
-    ("tirolina", 1.9, {"es": "Salta hacia el cable.", "en": "Jump for the cable."}),
+    ("tirolina", 3.1, {"es": "Salta hacia el cable.", "en": "Jump for the cable."}),
     ("tren", 1.9, {"es": "Al tren, en marcha.", "en": "Hop on the moving train."}),
+    ("antenna", 3.4, {"es": "Si sopla, agáchate o espera.", "en": "When it blows, crouch or wait."}),
     ("chimenea", 2.0, {"es": "De pared en pared.", "en": "Wall to wall."}),
 ]
 

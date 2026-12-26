@@ -12,7 +12,7 @@ Los trastos gigantes por los que se trepa en La Trastorre (Vertical): muebles, c
 
 ```bash
 python3 -I tools/models/trastos/fetch.py ~/trastos
-node tools/models/trastos/prepare.mjs --src ~/trastos          # todos; --only e3, solo uno; -v, cuánto se simplifica
+node tools/models/trastos/prepare.mjs --src ~/trastos          # todos; --only e3 (o e3,e5), solo esos; -v, cuánto se simplifica
 python3 tools/forge/forge.py --only=trastorre_e3               # sus brazos y lo forjado, si ha cambiado el plano
 npx tsx tools/forge/pack.mjs --keep
 ```

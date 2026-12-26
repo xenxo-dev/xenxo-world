@@ -7,12 +7,24 @@
  * Los metros del marcador los lleva el servidor con las poses (chunk-room.ts); aquí solo se enseñan.
  */
 import { useSyncExternalStore } from "react";
-import type { Body } from "../locomotion";
+import { BODY_RADIUS, type Body } from "../locomotion";
 import type { Parkour } from "../parkour/moves";
-import { climbAt, gadgetClock, type Climb } from "./physics";
+import { climbAt, gadgetClock, gadgetFx, type Climb } from "./physics";
 
-/** Lo que hace la cámara (Player.tsx): cuánto se abre (grados) y cuánto se pone encima al caer (0–1). */
-export const climbView = { fov: 0, fall: 0 };
+/** Lo que hace la cámara (Player.tsx): cuánto se abre (grados), cuánto se pone encima al caer y cuánto de lejos va (0–1). */
+export const climbView = { fov: 0, fall: 0, far: 0 };
+
+/** Cuánto más lejos va la cámara en una torre, con la pantalla a lo ancho y con la del móvil de pie (el ancho entre el alto). */
+const CAM_FAR = [1.25, 1.65];
+const CAM_FAR_ASPECT = [1.3, 0.55];
+/**
+ * Por cuánto se multiplica la distancia de la cámara subiendo: hay que ver adónde se salta y dónde se pisa. En
+ * un móvil de pie, con la de siempre, solo cabían dos metros de ancho: el sitio siguiente quedaba fuera.
+ */
+export function climbFar(aspect: number): number {
+  const k = Math.min(1, Math.max(0, (CAM_FAR_ASPECT[0]! - aspect) / (CAM_FAR_ASPECT[0]! - CAM_FAR_ASPECT[1]!)));
+  return 1 + climbView.far * (CAM_FAR[0]! + (CAM_FAR[1]! - CAM_FAR[0]!) * k - 1);
+}
 
 /** Cuánto (s) tiene que quedarse algo entre la cámara y quien sube para que la cámara se acerque, y a qué ritmo (1/s) se acerca y se aleja. */
 const CAM_HOLD = 0.1;
@@ -40,6 +52,90 @@ export function climbReach(now: number, reach: number, dt: number, covered: () =
   hidden = reach < now - 0.02 ? hidden + dt : Math.max(0, hidden - dt * 2);
   if (reach >= now) return now + (reach - now) * Math.min(1, dt * CAM_OUT);
   return hidden >= CAM_HOLD ? now + (reach - now) * Math.min(1, dt * CAM_IN) : now;
+}
+
+/** Corriendo por una pared, a cuánto de su cara se queda la cámara como poco (m) y a qué ritmo se aparta de ella y vuelve (1/s). */
+const CAM_WALL = 0.45;
+const CAM_ASIDE = 18;
+const CAM_BACK = 5;
+const aside = { x: 0, z: 0 };
+/**
+ * Corriendo por una pared, la cámara (`cam`, donde iría) resbala por delante de ella en vez de meterse detrás:
+ * se corre pegado a la cara y basta con girar un poco hacia el salto que viene para quedarse sin ver la pared
+ * (dentro de ella, o al otro lado). Al dejarla, vuelve poco a poco a su sitio.
+ */
+export function climbAside(pk: Pick<Parkour, "move" | "nx" | "nz" | "wallD">, cam: { x: number; z: number }, dt: number) {
+  let push = 0;
+  if (pk.move === "wallrun") push = Math.max(0, CAM_WALL - (cam.x * pk.nx + cam.z * pk.nz - pk.wallD + BODY_RADIUS));
+  const k = Math.min(1, dt * (push ? CAM_ASIDE : CAM_BACK));
+  aside.x += (push * pk.nx - aside.x) * k;
+  aside.z += (push * pk.nz - aside.z) * k;
+  if (Math.abs(aside.x) + Math.abs(aside.z) < 1e-3) return;
+  cam.x += aside.x;
+  cam.z += aside.z;
+}
+
+/** A qué ritmo gira sola (1/s, y rad/s como mucho), lo que tarda en arrancar y parar (1/s) y a partir de qué distancia del eje (m). */
+const TURN_K = 6;
+const TURN_MAX = 2.2;
+const TURN_EASE = 10;
+const TURN_MIN_R = 3;
+/** Tras moverla quien juega, cuánto (s) se queda como la ha dejado. */
+const TURN_WAIT = 0.7;
+const turn = { at: NaN, x: 0, z: 0, owe: 0, fly: 0, v: 0, rest: 0, bounce: 0, sprung: false };
+/**
+ * Lo que gira la cámara en este frame (rad) subiendo una torre. Se sube dando vueltas a su eje, y de un salto al
+ * siguiente había que girarla cada vez (en un móvil, con el mismo pulgar que salta). Lo que se avanza alrededor
+ * del eje es justo lo que cambia de rumbo el salto siguiente: se gira eso, y al pisar, no en el aire (se
+ * salta hacia donde se mira: girar a mitad de un salto lo torcería); botando, que no se llega a pisar, sí.
+ * Por una pared, hasta mirar a lo largo de ella y no más: el salto con el que se acaba va por ahí (el resto,
+ * al pisar). `yaw`: hacia dónde mira; `touched`: la está moviendo quien juega, y manda él.
+ */
+export function climbTurn(b: Pick<Body, "x" | "z" | "grounded">, pk: Pick<Parkour, "move" | "dx" | "dz">, dt: number, touched: boolean, yaw: number): number {
+  const c = climbing.climb, T = turn;
+  const dx = c ? b.x - c.x : 0, dz = c ? b.z - c.z : 0;
+  const jumped = Math.hypot(b.x - T.x, b.z - T.z) > 0.5 + 30 * dt;
+  T.x = b.x;
+  T.z = b.z;
+  const bounced = gadgetFx.bounce.n !== T.bounce;
+  T.bounce = gadgetFx.bounce.n;
+  if (!c || jumped || dx * dx + dz * dz < TURN_MIN_R * TURN_MIN_R) {
+    // Fuera de ella, pegado al eje o llegado de un salto (el montacargas, un enlace): nada que girar.
+    T.at = NaN;
+    T.owe = T.fly = T.v = 0;
+    return 0;
+  }
+  const a = Math.atan2(dx, dz);
+  const d = Number.isNaN(T.at) ? 0 : Math.atan2(Math.sin(a - T.at), Math.cos(a - T.at));
+  T.at = a;
+  const held = b.grounded || pk.move !== "none" || gadgetFx.lift;
+  if (held) T.sprung = false;
+  else if (bounced) T.sprung = true;
+  T.fly += d;
+  if (held || bounced) {
+    T.owe += T.fly;
+    T.fly = 0;
+  }
+  if (touched) T.rest = TURN_WAIT;
+  else T.rest -= dt;
+  if (T.rest > 0) {
+    T.owe = T.fly = T.v = 0;
+    return 0;
+  }
+  const owe = held || T.sprung ? T.owe : 0;
+  // Lo que queda hasta mirar a lo largo de la pared, si se va por una (y sin pasarse por la inercia).
+  let lo = -Infinity, hi = Infinity;
+  if (pk.move === "wallrun") {
+    const along = Math.atan2(-pk.dx, -pk.dz) - yaw;
+    const left = Math.atan2(Math.sin(along), Math.cos(along));
+    lo = Math.min(0, left);
+    hi = Math.max(0, left);
+  }
+  const want = Math.max(-TURN_MAX, Math.min(TURN_MAX, Math.max(lo, Math.min(hi, owe)) * TURN_K));
+  T.v += (want - T.v) * Math.min(1, dt * TURN_EASE);
+  const step = Math.max(lo, Math.min(hi, T.v * dt));
+  T.owe -= step;
+  return step;
 }
 
 /** Desde qué caída (m) se cuenta, y desde cuál la cámara mira abajo (y a qué velocidad, m/s). */
@@ -153,6 +249,7 @@ export function climbFrame(b: Body, pk: Parkour, dt: number) {
   lastX = b.x;
   lastY = b.y;
   lastZ = b.z;
+  climbView.far += ((c ? 1 : 0) - climbView.far) * Math.min(1, dt * 1.6);
   if (!c) {
     climbView.fov += (0 - climbView.fov) * Math.min(1, dt * 3);
     climbView.fall += (0 - climbView.fall) * Math.min(1, dt * 6);
