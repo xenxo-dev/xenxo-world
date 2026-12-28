@@ -11,6 +11,7 @@ import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping } from "@react-three/pos
 import { ToneMappingMode, type EffectComposer as Composer, type Pass } from "postprocessing";
 import { holdUpscaler, upscalerFor } from "./fsr";
 import { graphics, type Ambience, type Features } from "./graphics";
+import { drawWorld } from "./passes";
 
 /**
  * `enabled`: dibuja (mientras se prepara un lugar recién llegado no se dibuja nada: World.tsx).
@@ -66,7 +67,7 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
   const sized = useRef<Sized>({ w: -1, h: -1, passes: [] });
   const full = useMemo(() => new THREE.Vector2(), []);
   useEffect(holdUpscaler, []);
-  useFrame(({ gl }, delta) => {
+  useFrame(({ gl, scene, camera }, delta) => {
     const c = composer.current;
     if (!enabled || !c) return;
     const mode = gl.xr.isPresenting ? null : graphics.upscale;
@@ -76,7 +77,7 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
     const autoClear = gl.autoClear;
     gl.autoClear = true;
     try {
-      c.render(delta);
+      drawWorld(gl, scene, camera, () => c.render(delta));
     } catch (e) {
       up.cancel(gl);
       throw e;

@@ -47,6 +47,8 @@ jobs:
       - run: npm run test:cine -w @xenxo/web
       # Los gráficos: cuándo se baja de nivel porque el equipo no aguanta y qué se dibuja en cada equipo.
       - run: npm run test:graphics -w @xenxo/web
+      # La luz: los mapas de las sombras del sol (sin rayas ni huecos), el color de cada lugar y que no salga del mundo.
+      - run: npm run test:light -w @xenxo/web
       # Los modelos entran con sus shaders compilados y sus texturas subidas (sin parones al verlos).
       - run: npm run test:warm -w @xenxo/web
       # El multijugador: el viaje de una pose (red a rachas, lotes, reloj) y cómo se ve a los demás.
