@@ -31,7 +31,10 @@ al entrar).
 Para rehacer una: abre el distrito en un navegador con gráfica, con la ventana a 1200 × 630, calidad
 «Alta» o «Ultra» y el ambiente que mejor le quede (Personalizar), ve a un buen sitio, pasa a primera
 persona (V) y haz la foto (P, o el modo cine). Guárdala como JPEG de calidad 85 más o menos. Si falta
-la de un distrito, su página usa la de la portada y `build.mjs` lo avisa.
+la de un distrito, su página usa la de la portada y `build.mjs` lo avisa. En local, con el servidor
+vacío (`npx wrangler dev --port 8787 --persist-to <carpeta nueva>`): si no, los marcadores enseñan los
+nombres de las pruebas. La de la portada sale también en el panel, recortada por arriba: el logo, algo
+por encima de la mitad.
 
 ## Enlaces con etiqueta
 

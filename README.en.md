@@ -15,7 +15,7 @@ There is no company behind it: the world is AGPL, what creators use is MIT, and 
 
 | [Vertical](https://xenxo.io/en/d/vertical) | [District Zero](https://xenxo.io/en/d/cero) | [Arcade](https://xenxo.io/en/d/arcade) |
 |---|---|---|
-| [![Vertical: towers of stacked caravans](apps/web/public/og/vertical.jpg)](https://xenxo.io/en/d/vertical) | [![District Zero: Xen's cyberpunk city](apps/web/public/og/cero.jpg)](https://xenxo.io/en/d/cero) | [![Arcade: the giant joystick and the cabinets](apps/web/public/og/arcade.jpg)](https://xenxo.io/en/d/arcade) |
+| [![Vertical: towers of stacked caravans](apps/web/public/og/vertical.jpg)](https://xenxo.io/en/d/vertical) | [![District Zero: Xen's cyberpunk city](apps/web/public/og/cero.jpg)](https://xenxo.io/en/d/cero) | [![Arcade: the race track, right before the loop](apps/web/public/og/arcade.jpg)](https://xenxo.io/en/d/arcade) |
 
 ## If you build
 
