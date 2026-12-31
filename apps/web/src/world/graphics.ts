@@ -51,7 +51,29 @@ export interface Features {
   post: boolean;
   bloom: boolean;
   ao: boolean;
+  /**
+   * Sombras del sol, de día (lit.ts, Sunlight.tsx). El mapa del lugar entero, hecho una vez al llegar (px por
+   * lado; 0 = sin sombras): leerlo cuesta una textura, así que lo llevan también los móviles.
+   */
+  sunMap: 0 | 1024 | 2048 | 4096;
+  /** El borde de esas sombras, suave (cuatro muestras) o con una sola. */
+  sunSoft: boolean;
+  /** Y el de lo que hay alrededor de la cámara, en cada imagen y con lo que se mueve (px por lado; 0 = sin él). */
   shadows: 0 | 1024 | 2048;
+  /**
+   * Haces de sol en el aire, de día (lit.ts): cuántas veces se mira, a lo largo de cada rayo de la vista, si
+   * le da el sol (0 = sin haces).
+   */
+  haze: number;
+  /** Focos que barren el cielo de noche en cada distrito, como mucho (Beams.tsx; van en una malla, en el shader). */
+  spots: number;
+  /**
+   * El suelo refleja de verdad (charcos y calles de noche: Mirror.tsx): es dibujar el lugar otra vez, a esta
+   * parte de la resolución (0 = no refleja).
+   */
+  mirror: number;
+  /** En el reflejo salen también lo mediano y la gente; si no, solo lo grande y lo que brilla. */
+  mirrorAll: boolean;
   /** Sonda de reflejos: una foto de la propia plaza como mapa de entorno (a `ENV_SIZE`). */
   probe: boolean;
   /** Luces puntuales de farolas y neones (light@1). */
@@ -145,10 +167,10 @@ export interface Features {
 }
 
 export const FEATURES: Record<Tier, Features> = {
-  low: { dpr: [0.75, 1], antialias: false, pbr: false, post: false, bloom: false, ao: false, shadows: 0, probe: false, pointLights: false, lightPools: true, skyline: 48, flyerTris: 500, lod: "light", textures: 512, normalMaps: false, avatarFill: true, nexoCity: 0.5, pedestrians: 3, traffic: 8, crowd: 5, residents: 2, rain: 900, ragdolls: 2, springs: 5, talk: 14, shots: 8, carFx: 96, skids: 200, airFx: 22, clipFps: 24, upscale: "easu" },
-  medium: { dpr: [1, 1.5], antialias: true, pbr: true, post: true, bloom: true, ao: false, shadows: 0, probe: false, pointLights: false, lightPools: true, skyline: 96, flyerTris: 900, lod: "light", textures: 512, normalMaps: true, avatarFill: true, nexoCity: 0.75, pedestrians: 5, traffic: 14, crowd: 8, residents: 3, rain: 1600, ragdolls: 3, springs: 12, talk: 20, shots: 12, carFx: 160, skids: 400, airFx: 40, clipFps: 30, upscale: "fsr" },
-  high: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: false, shadows: 1024, probe: true, pointLights: true, lightPools: false, skyline: 150, flyerTris: 1800, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 7, traffic: 22, crowd: 12, residents: 4, rain: 3200, ragdolls: 5, springs: 25, talk: 28, shots: 20, carFx: 256, skids: 700, airFx: 64, clipFps: 30, upscale: "fsr" },
-  ultra: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: true, shadows: 2048, probe: true, pointLights: true, lightPools: false, skyline: 220, flyerTris: 2700, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 9, traffic: 30, crowd: 16, residents: 6, rain: 4800, ragdolls: 8, springs: 40, talk: 36, shots: 28, carFx: 384, skids: 1024, airFx: 90, clipFps: 60, upscale: "fsr" },
+  low: { dpr: [0.75, 1], antialias: false, pbr: false, post: false, bloom: false, ao: false, sunMap: 1024, sunSoft: false, shadows: 0, haze: 0, spots: 3, mirror: 0, mirrorAll: false, probe: false, pointLights: false, lightPools: true, skyline: 48, flyerTris: 500, lod: "light", textures: 512, normalMaps: false, avatarFill: true, nexoCity: 0.5, pedestrians: 3, traffic: 8, crowd: 5, residents: 2, rain: 900, ragdolls: 2, springs: 5, talk: 14, shots: 8, carFx: 96, skids: 200, airFx: 22, clipFps: 24, upscale: "easu" },
+  medium: { dpr: [1, 1.5], antialias: true, pbr: true, post: true, bloom: true, ao: false, sunMap: 2048, sunSoft: true, shadows: 0, haze: 5, spots: 5, mirror: 0.33, mirrorAll: false, probe: false, pointLights: false, lightPools: true, skyline: 96, flyerTris: 900, lod: "light", textures: 512, normalMaps: true, avatarFill: true, nexoCity: 0.75, pedestrians: 5, traffic: 14, crowd: 8, residents: 3, rain: 1600, ragdolls: 3, springs: 12, talk: 20, shots: 12, carFx: 160, skids: 400, airFx: 40, clipFps: 30, upscale: "fsr" },
+  high: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: false, sunMap: 4096, sunSoft: true, shadows: 2048, haze: 10, spots: 6, mirror: 0.5, mirrorAll: true, probe: true, pointLights: true, lightPools: false, skyline: 150, flyerTris: 1800, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 7, traffic: 22, crowd: 12, residents: 4, rain: 3200, ragdolls: 5, springs: 25, talk: 28, shots: 20, carFx: 256, skids: 700, airFx: 64, clipFps: 30, upscale: "fsr" },
+  ultra: { dpr: [1, 2], antialias: false, pbr: true, post: true, bloom: true, ao: true, sunMap: 4096, sunSoft: true, shadows: 2048, haze: 14, spots: 6, mirror: 0.6, mirrorAll: true, probe: true, pointLights: true, lightPools: false, skyline: 220, flyerTris: 2700, lod: "detailed", textures: 1024, normalMaps: true, avatarFill: true, nexoCity: 1, pedestrians: 9, traffic: 30, crowd: 16, residents: 6, rain: 4800, ragdolls: 8, springs: 40, talk: 36, shots: 28, carFx: 384, skids: 1024, airFx: 90, clipFps: 60, upscale: "fsr" },
 };
 
 /* ------------------------------------------------------------------ */
@@ -227,7 +249,16 @@ function portableClamp(f: Features, xr: boolean): Features {
     post: false,
     bloom: false,
     ao: false,
+    // El mapa quieto, sí (se dibuja una vez y leerlo es una textura); en las gafas, con una muestra, y en
+    // las más justas, nada.
+    sunMap: xr && !f.pbr ? 0 : Math.min(f.sunMap, 2048) as Features["sunMap"],
+    sunSoft: f.sunSoft && !xr,
     shadows: 0,
+    // Los haces, solo en el móvil y con pocas muestras.
+    haze: xr ? 0 : Math.min(f.haze, 5),
+    spots: Math.min(f.spots, xr ? 3 : 5),
+    mirror: xr ? 0 : f.mirror,
+    mirrorAll: false,
     probe: false,
     pointLights: false,
     lightPools: true,
@@ -278,6 +309,11 @@ class GraphicsStore {
    * cada imagen (World.tsx, Effects.tsx).
    */
   autoScale = 1;
+  /**
+   * El suelo ya no refleja (Mirror.tsx): es lo primero que quita el monitor cuando el equipo no llega. No
+   * recompila ni rehace nada: se lee en cada imagen.
+   */
+  mirrorOff = false;
   /** El reescalado ha fallado en este equipo (world/fsr.ts): desde ahora baja el canvas, como antes. */
   upscaleBroken = false;
   /** Bajadas automáticas aplicadas por el monitor de rendimiento. */
@@ -411,6 +447,7 @@ class GraphicsStore {
   setPref(p: QualityPref) {
     this.pref = p;
     this.declines = 0;
+    this.mirrorOff = false;
     this.dprCap = null;
     this.dprRetry = false;
     this.autoScale = 1;

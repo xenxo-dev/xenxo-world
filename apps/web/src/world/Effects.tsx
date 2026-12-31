@@ -11,6 +11,8 @@ import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping } from "@react-three/pos
 import { ToneMappingMode, type EffectComposer as Composer, type Pass } from "postprocessing";
 import { holdUpscaler, upscalerFor } from "./fsr";
 import { graphics, type Ambience, type Features } from "./graphics";
+import { drawn, myTurn } from "./pace";
+import { drawWorld } from "./passes";
 
 /**
  * `enabled`: dibuja (mientras se prepara un lugar recién llegado no se dibuja nada: World.tsx).
@@ -20,7 +22,7 @@ export default function Effects({ features, ambience, enabled = true, fixed = fa
   const night = ambience === "night";
   const composer = useRef<Composer | null>(null);
   const effects = [
-    features.ao && <N8AO key="ao" halfRes aoRadius={1.6} distanceFalloff={1} intensity={night ? 1.5 : 2.4} />,
+    features.ao && <N8AO key="ao" ref={plainAO} halfRes aoRadius={1.6} distanceFalloff={1} intensity={night ? 1.5 : 2.4} />,
     features.bloom && (
       <Bloom
         key="bloom"
@@ -47,6 +49,17 @@ export default function Effects({ features, ambience, enabled = true, fixed = fa
   );
 }
 
+/**
+ * N8AO vuelve a dibujar todo lo transparente, dos veces por imagen (y recorre la escena entera otras cuatro), para
+ * que la oclusión no toque lo que hay por delante de un rincón. En una ciudad llena de neones era un tercio de
+ * lo que costaba cada imagen, y sin ello no se nota: fuera.
+ */
+function plainAO(pass: { autoDetectTransparency: boolean; configuration: { transparencyAware: boolean } } | null) {
+  if (!pass) return;
+  pass.autoDetectTransparency = false;
+  pass.configuration.transparencyAware = false;
+}
+
 /** Lo que miden ahora los búferes y las pasadas del post-proceso. */
 interface Sized {
   w: number;
@@ -66,9 +79,9 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
   const sized = useRef<Sized>({ w: -1, h: -1, passes: [] });
   const full = useMemo(() => new THREE.Vector2(), []);
   useEffect(holdUpscaler, []);
-  useFrame(({ gl }, delta) => {
+  useFrame(({ gl, scene, camera }, delta) => {
     const c = composer.current;
-    if (!enabled || !c) return;
+    if (!enabled || !c || !myTurn(gl, scene, camera)) return;
     const mode = gl.xr.isPresenting ? null : graphics.upscale;
     const on = !!mode && up.begin(gl, fixed ? 1 : graphics.sceneScale(gl.getPixelRatio()));
     if (on) fit(c, up.size.x, up.size.y, sized.current);
@@ -76,7 +89,7 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
     const autoClear = gl.autoClear;
     gl.autoClear = true;
     try {
-      c.render(delta);
+      drawWorld(gl, scene, camera, () => c.render(delta));
     } catch (e) {
       up.cancel(gl);
       throw e;
@@ -85,6 +98,7 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
     }
     // Si la copia del lienzo falla en este equipo, desde la próxima imagen se dibuja entero.
     if (on && mode && !up.end(gl, mode)) graphics.upscaleBroken = true;
+    drawn(gl);
   }, 1);
   return null;
 }

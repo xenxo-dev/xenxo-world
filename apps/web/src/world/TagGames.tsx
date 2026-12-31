@@ -42,7 +42,7 @@ const wallGeo = (() => {
 const WALL_H = 7;
 
 function glow(color: string, opacity: number, vertexColors = false) {
-  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, vertexColors });
+  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, vertexColors });
 }
 
 /** Dónde se dibuja ahora a otra persona (sus pies): para el toque, sin crear nada por frame. */

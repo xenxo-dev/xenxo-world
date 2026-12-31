@@ -22,6 +22,14 @@ import { Player } from "./Player";
 import { Portals } from "./Portals";
 import { PhotoSky, Sky, SKY } from "./Sky";
 import { patchFog } from "./display";
+import { filmOf, setGrade } from "./film";
+import { floorSeen, patchLit, setBeams, setStreet } from "./lit";
+import { drawn, myTurn, pace } from "./pace";
+import { drawWorld, endXR, xrFrame } from "./passes";
+import { Sunlight } from "./Sunlight";
+import { Mirror } from "./Mirror";
+import { Shades } from "./Shades";
+import { Beams } from "./Beams";
 import { Skyline } from "./Skyline";
 import { NexoCity } from "./NexoCity";
 import { NexoPlanet, NexoSky } from "./NexoSky";
@@ -44,6 +52,7 @@ import { HouseRival } from "./vehicle/Ghost";
 import { CarFx } from "./vehicle/CarFx";
 import { Gadgets } from "./gadgets/Gadgets";
 import skyDay from "./sky-day.json";
+import { GPU_LOST } from "../Crash";
 import { splashActive, splashDone, splashProgress } from "../splash";
 
 /**
@@ -58,8 +67,9 @@ export const xrStore = createXRStore({
   defaultControllerProfileId: "generic-trigger-squeeze-thumbstick",
 });
 
-// La bruma, igual con y sin post-proceso: antes de que se compile ningún material.
+// La bruma (igual con y sin post-proceso) y lo que se le añade a la luz: antes de que se compile ningún material.
 patchFog();
+patchLit();
 
 /**
  * Los efectos de pantalla completa solo se descargan en equipos que los usan. Y en esos, cuanto
@@ -117,6 +127,13 @@ const LIGHTING = {
     sun: { color: "#fff4e6", intensity: 1.7, offset: SUN_DIR },
     env: 0.45,
   },
+  // Un distrito de día: sol de verdad, con sus sombras (Sunlight.tsx), y menos luz de ambiente.
+  cityDay: {
+    fill: 0.12,
+    hemi: ["#dfe9ff", "#8f8678", 0.9],
+    sun: { color: "#fff0da", intensity: 4.2, offset: SUN_DIR },
+    env: 0.5,
+  },
   // El nexo de noche (y los distritos, siempre): una luz fría de ambiente para que se lea el suelo.
   nexo: {
     fill: 0.85,
@@ -167,37 +184,17 @@ function Lighting({ profile, features }: { profile: LightProfile; features: Feat
     };
   }, [scene]);
 
-  useEffect(() => {
-    const light = sun.current;
-    if (!light) return;
-    if (features.shadows) {
-      light.shadow.mapSize.set(features.shadows, features.shadows);
-      const cam = light.shadow.camera;
-      cam.left = cam.bottom = -36;
-      cam.right = cam.top = 36;
-      cam.near = 1;
-      cam.far = 140;
-      cam.updateProjectionMatrix();
-      light.shadow.bias = -0.0004;
-      light.shadow.normalBias = 0.04;
-      light.shadow.map?.dispose();
-      light.shadow.map = null;
-    }
-  }, [features.shadows]);
-
   return (
     <>
       <hemisphereLight args={[L.hemi[0], L.hemi[1], L.hemi[2]]} />
-      {features.avatarFill && L.fill > 0 && <AvatarFill intensity={L.fill} />}
-      {/* Que da sombra se dice al crearla (no después, en un efecto): va dentro de cada shader, y lo
-          que se compilara antes de saberlo no valdría (world/warm.ts). */}
+      {/* El sol, la primera direccional de la escena: es la que llevan las sombras (lit.ts). */}
       <directionalLight
         ref={sun}
-        castShadow={features.shadows > 0}
         position={[CENTER.x + L.sun.offset[0], L.sun.offset[1], CENTER.z + L.sun.offset[2]]}
         intensity={L.sun.intensity}
         color={L.sun.color}
       />
+      {features.avatarFill && L.fill > 0 && <AvatarFill intensity={L.fill} />}
     </>
   );
 }
@@ -434,7 +431,7 @@ function hookLoading() {
  */
 function FpsGuard({ fixed }: { fixed: boolean }) {
   const watch = useMemo(() => new FpsWatch(), []);
-  const seen = useRef({ place: "", tier: "", ambience: "", res: "", tierAt: 0 });
+  const seen = useRef({ place: "", tier: "", ambience: "", res: "", tierAt: 0, images: -1 });
   useEffect(() => {
     hookLoading();
     const hidden = () => watch.rest(performance.now(), LOADED_MS);
@@ -471,7 +468,16 @@ function FpsGuard({ fixed }: { fixed: boolean }) {
         watch.rest(now);
       }
     }
+    // Lo que cuenta son las imágenes que se dibujan: si la gráfica no llega, alguna vez no toca (world/pace.ts).
+    if (!busy && !graphics.inXR && k.images === pace.images) return;
+    k.images = pace.images;
     if (!watch.frame(now, busy)) return;
+    // Lo primero, el reflejo del suelo: es dibujar el lugar otra vez, y quitarlo no se nota al hacerlo.
+    if (!graphics.mirrorOff && floorSeen()) {
+      graphics.mirrorOff = true;
+      console.info("[xenxo] gráficos: sin reflejos en el suelo para mantener la fluidez");
+      return;
+    }
     // Con el aspecto píxel la escena ya va a una fracción del canvas, y bajar el canvas no la abarata
     // (sus píxeles miden lo mismo en pantalla): si no llega, solo queda bajar de nivel.
     if (scalable && graphics.scalePref === "auto" && graphics.upscale !== "pixel") {
@@ -574,23 +580,26 @@ function DirectRender({ enabled, fixed }: { enabled: boolean; fixed: boolean }) 
   const up = useMemo(() => upscalerFor(gl), [gl]);
   useEffect(holdUpscaler, []);
   useFrame(({ gl, scene, camera }) => {
-    if (!enabled) return;
+    if (!enabled || !myTurn(gl, scene, camera)) return;
     const mode = gl.xr.isPresenting ? null : graphics.upscale;
-    if (!mode || !up.begin(gl, fixed ? 1 : graphics.sceneScale(gl.getPixelRatio()))) {
-      gl.render(scene, camera);
-      return;
-    }
-    try {
-      gl.render(scene, camera);
-    } catch (e) {
-      up.cancel(gl);
-      throw e;
-    }
-    if (!up.end(gl, mode)) {
-      // La copia del lienzo no funciona en este equipo: esta imagen, entera, y desde ahora sin reescalar.
-      graphics.upscaleBroken = true;
-      gl.render(scene, camera);
-    }
+    drawWorld(gl, scene, camera, () => {
+      if (!mode || !up.begin(gl, fixed ? 1 : graphics.sceneScale(gl.getPixelRatio()))) {
+        gl.render(scene, camera);
+        return;
+      }
+      try {
+        gl.render(scene, camera);
+      } catch (e) {
+        up.cancel(gl);
+        throw e;
+      }
+      if (!up.end(gl, mode)) {
+        // La copia del lienzo no funciona en este equipo: esta imagen, entera, y desde ahora sin reescalar.
+        graphics.upscaleBroken = true;
+        gl.render(scene, camera);
+      }
+    });
+    drawn(gl);
   }, 1);
   return null;
 }
@@ -686,6 +695,10 @@ function PlaceMounted() {
 function XRWatcher() {
   const session = useXR((s) => s.session);
   useEffect(() => graphics.setXR(!!session), [session]);
+  useEffect(() => (session ? endXR : undefined), [session]);
+  useFrame(({ gl, scene, camera }) => {
+    if (gl.xr.isPresenting) xrFrame(gl, scene, camera);
+  });
   return null;
 }
 
@@ -775,14 +788,18 @@ function Scene({ active, fixedDpr }: { active: boolean; fixedDpr: boolean }) {
   // Todos los lugares siguen el ambiente elegido (día, noche o la hora): cada distrito tiene su
   // versión de día y de noche. Los distritos usan la luz abierta del nexo.
   const ambience: Ambience = g.ambience;
-  const profile: LightProfile = inPlaza ? (ambience === "day" && f.shadows > 0 ? "daySun" : ambience) : ambience === "day" ? "nexoDay" : "nexo";
-  // Sombras del sol solo en la plaza (hecha para ellas): en los distritos, de 256 m y con torres de
-  // 60 m, el mapa de sombras no da para tanto y el suelo parpadea al andar (acné de sombra).
-  const lightFeatures = useMemo(() => (inPlaza ? f : { ...f, shadows: 0 as const }), [inPlaza, f]);
+  const profile: LightProfile = inPlaza ? (ambience === "day" && f.sunMap > 0 ? "daySun" : ambience) : ambience === "day" ? (inNexo ? "nexoDay" : "cityDay") : "nexo";
   // Sonido ambiente del lugar (sintetizado: ambient-audio.ts).
   const hint = usePlaceTheme();
   const soundTheme = inPlaza ? "plaza" : inNexo ? "nexo" : (DISTRICT_IDS.get(place) ?? hint?.id ?? "community");
   useEffect(() => ambient.setPlace(soundTheme, ambience), [soundTheme, ambience]);
+  // El acabado del lugar: su color y la luz de sus calles de noche (film.ts).
+  useLayoutEffect(() => {
+    const look = filmOf(soundTheme);
+    setGrade(look[ambience]);
+    setStreet(look.street.a, look.street.b, look.street.height, ambience === "night" ? 1.7 : 0);
+    setBeams([0.62, 0.56, 0.46], 0.0065, ambience === "day" ? f.haze : 0);
+  }, [soundTheme, ambience, f.haze]);
   const sky = SKY[ambience];
   // El cielo de nubes (HDRI), de día, donde hay materiales que lo reflejan; en el nexo, siempre: es
   // el cielo de su megaciudad (de noche lleva el suyo, NexoSky), pero no su entorno: lo de delante
@@ -846,7 +863,9 @@ function Scene({ active, fixedDpr }: { active: boolean; fixedDpr: boolean }) {
           </SkipOnError>
         </Suspense>
       )}
-      <Lighting profile={profile} features={lightFeatures} />
+      <Lighting profile={profile} features={f} />
+      <Sunlight day={ambience === "day"} features={f} />
+      <Mirror ambience={ambience} features={f} theme={soundTheme} />
       {/* La sonda de reflejos es de la plaza: en los distritos se rehacía al cargar lo cercano al andar y los reflejos del suelo parpadeaban. */}
       <Environment ambience={ambience} profile={profile} probe={inPlaza && f.probe} sky={dayEnv} />
       {/* Los textos cargan su fuente de forma asíncrona: que nunca bloqueen la escena ni el panel. */}
@@ -861,6 +880,8 @@ function Scene({ active, fixedDpr }: { active: boolean; fixedDpr: boolean }) {
         <PlaceMounted />
       </Suspense>
       <Player active={active} />
+      {ambience === "night" && <Beams features={f} />}
+      <Shades day={ambience === "day"} flat={f.shadows === 0 && f.sunMap > 0} />
       {/* El rival de la casa, donde hay coches (y nunca en las gafas): escondido hasta que corres solo. */}
       {cars && !g.inXR && (
         <Suspense fallback={null}>
@@ -896,6 +917,20 @@ function useWindowSize(): [number, number] {
   return size;
 }
 
+/**
+ * Avisa si el navegador pierde la gráfica (se cae su proceso o el controlador): todo lo que había en ella se
+ * ha ido y el lienzo se queda en blanco. Con la página escondida (un móvil sin memoria) no se dice nada: al
+ * volver, se recarga.
+ */
+function watchGpu(canvas: HTMLCanvasElement, lost: () => void) {
+  canvas.addEventListener("webglcontextlost", () => {
+    // Al desmontar el lienzo, la suelta el propio React Three Fiber.
+    if (!canvas.isConnected) return;
+    if (document.hidden) document.addEventListener("visibilitychange", () => location.reload(), { once: true });
+    else lost();
+  });
+}
+
 export function World({ active, paused = false }: { active: boolean; paused?: boolean }) {
   const g = useGraphics();
   const covered = useCovered();
@@ -912,6 +947,8 @@ export function World({ active, paused = false }: { active: boolean; paused?: bo
   // El MSAA del canvas no se puede cambiar en caliente (habría que recrearlo: adiós a lo que hay en
   // la GPU y, en VR, a la sesión). Por eso lo decide el equipo y no el nivel: graphics.canvasAA.
   const aa = g.canvasAA;
+  const [lost, setLost] = useState(false);
+  if (lost) throw new Error(GPU_LOST);
 
   return (
     <Canvas
@@ -919,15 +956,16 @@ export function World({ active, paused = false }: { active: boolean; paused?: bo
       className={box ? "!absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 touch-none" : "!absolute inset-0 touch-none"}
       style={box ?? undefined}
       dpr={box && px ? px[1] / box.height + 1e-4 : g.canvasDpr(f)}
-      // Sombras PCF (las «suaves» de antes ya no existen en Three.js: pedirlas era un aviso por frame).
-      shadows="percentage"
       gl={{ antialias: aa, powerPreference: "high-performance" }}
       // Con un juego abierto encima, o tapado entero por el configurador de fundas, el mundo no se
       // dibuja (la GPU es para lo que se ve).
       frameloop={paused || covered ? "never" : "always"}
       camera={{ fov: 70, near: 0.1, far: 400, position: [32, 14, 66] }}
       // El mapeo de tonos de pintar en el lienzo, antes de que el post-proceso lo quite (world/warm.ts).
-      onCreated={({ gl }) => setDirectTone(gl.toneMapping)}
+      onCreated={({ gl }) => {
+        setDirectTone(gl.toneMapping);
+        watchGpu(gl.domElement, () => setLost(true));
+      }}
     >
       <XR store={xrStore}>
         <Scene active={active} fixedDpr={!!box} />

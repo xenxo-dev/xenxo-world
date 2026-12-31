@@ -8,12 +8,15 @@ import { assetUrl } from "../config";
 import { labelLang, useLang } from "../i18n";
 import { useWorldVersion, world } from "../net/world-store";
 import { useCollected } from "../net/activity-store";
+import { cullTexts, XR_PX } from "./far-texts";
 import { FONT_URL, NEON_FONT_URL, NEON_SCALE, SIGN_FONT_URL, SIGN_SCALE } from "./font";
 import type { Ambience, Features } from "./graphics";
 import { useFrame } from "@react-three/fiber";
 import { failedUrl, RETRY_MS, retryIn } from "./retry";
 import { useWarmed } from "./useWarmed";
 import { addMoved } from "./gadgets/moved";
+import { castSun, offMirror, sunDirty } from "./lit";
+import { SEED_ASSETS } from "../../../realtime/src/seed-assets";
 import { haloMaterial, hologramMaterial, junkMaterial, lightweight, libraryMaterial, neonGlow, paintedLights, parseLibraryName, tickHolograms } from "./materials";
 
 /** Origen de un chunk respecto al lugar actual (que se dibuja en 0..CHUNK_SIZE). */
@@ -88,6 +91,13 @@ export class SkipOnError extends Component<{ children: ReactNode; url?: string }
  */
 const materialCache = new Map<string, THREE.Material>();
 
+/** Los modelos que son el suelo de un lugar. */
+const FLOORS = new Set(
+  Object.entries(SEED_ASSETS)
+    .filter(([name]) => /^district_(?!city_)|^nexo_floor$|^ground$/.test(name))
+    .flatMap(([, a]) => a.lods.map((l) => l.hash)),
+);
+
 type Holo = { color: string; opacity: number } | null;
 
 /** El mismo objeto para el mismo holograma (así no se rehacen las escenas en cada render). */
@@ -99,9 +109,8 @@ function holoOf(color: string, opacity: number) {
   return h;
 }
 
-function MeshAsset({ hash, features, ambience, holo, dim, onShown }: { hash: string; features: Features; ambience: Ambience; holo: Holo; dim: number; onShown?: (shown: boolean) => void }) {
+function MeshAsset({ hash, features, ambience, holo, dim, moves, onShown }: { hash: string; features: Features; ambience: Ambience; holo: Holo; dim: number; moves: boolean; onShown?: (shown: boolean) => void }) {
   const gltf = useGLTF(assetUrl(hash), false, true);
-  const shadows = features.shadows > 0;
   const scene = useMemo(() => {
     const c = gltf.scene.clone(true);
     // Holograma: toda la geometría con el mismo material de luz, sin halos ni sombras.
@@ -111,8 +120,6 @@ function MeshAsset({ hash, features, ambience, holo, dim, onShown }: { hash: str
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
         mesh.material = m;
-        mesh.castShadow = false;
-        mesh.receiveShadow = false;
         mesh.renderOrder = 3;
       });
       return c;
@@ -128,7 +135,7 @@ function MeshAsset({ hash, features, ambience, holo, dim, onShown }: { hash: str
           const ref = parseLibraryName(m.name);
           const ao = (m as THREE.MeshStandardMaterial).aoMap ?? null;
           if (ao) bakedAo(ao);
-          out = ref ? libraryMaterial(ref, features, ambience, ao, dim) : features.pbr ? m : lightweight(m);
+          out = ref ? libraryMaterial(ref, features, ambience, ao, dim, dim === 1) : features.pbr ? m : lightweight(m);
           if (m.name === "xenxo-glow") out = paintedLights(out, ambience);
           else if (m.name.startsWith("xenxo-trastos")) out = junkMaterial(out, features, ambience, m.name.endsWith("-far"));
           materialCache.set(key, out);
@@ -147,12 +154,12 @@ function MeshAsset({ hash, features, ambience, holo, dim, onShown }: { hash: str
           mesh.add(halo);
         }
       }
-      const emits = !Array.isArray(mesh.material) && (mesh.material as THREE.MeshBasicMaterial).isMeshBasicMaterial;
-      mesh.castShadow = shadows && !emits;
-      mesh.receiveShadow = shadows;
+      // Da sombra lo que tapa el sol: lo que emite (neones, pantallas) o deja ver a su través, no.
+      const one = Array.isArray(mesh.material) ? null : (mesh.material as THREE.MeshBasicMaterial);
+      castSun(mesh, !one || (!one.isMeshBasicMaterial && !one.transparent), moves);
     });
     return c;
-  }, [gltf, hash, shadows, features, ambience, holo, dim]);
+  }, [gltf, hash, moves, features, ambience, holo, dim]);
   // Entra en la escena con sus shaders compilados y sus texturas subidas (world/warm.ts): sin parones
   // al verlo por primera vez. Mientras se prepara uno nuevo (otro ambiente, otro nivel), sigue el de antes.
   const shown = useWarmed(scene, features.post);
@@ -161,6 +168,12 @@ function MeshAsset({ hash, features, ambience, holo, dim, onShown }: { hash: str
     onShown?.(seen);
     return () => onShown?.(false);
   }, [seen, onShown]);
+  // El suelo no se refleja en sí mismo (Mirror.tsx).
+  useEffect(() => (shown && FLOORS.has(hash) ? offMirror(shown) : undefined), [shown, hash]);
+  // Ha llegado (o se ha ido) algo que da sombra.
+  useEffect(() => {
+    if (!moves) sunDirty();
+  }, [shown, moves]);
   return shown ? <primitive object={shown} /> : null;
 }
 
@@ -175,7 +188,7 @@ const _nearCam = new THREE.Vector3();
  * cámara está a menos de `near` m de su caja; entonces se pide el de cerca y, cuando está preparado, se
  * cambian. Al alejarse, se suelta.
  */
-function NearMesh({ far, close, near, ...rest }: { far: string; close: string; near: number; features: Features; ambience: Ambience; holo: Holo; dim: number }) {
+function NearMesh({ far, close, near, ...rest }: { far: string; close: string; near: number; features: Features; ambience: Ambience; holo: Holo; dim: number; moves: boolean }) {
   const [want, setWant] = useState(false);
   const [ready, setReady] = useState(false);
   const root = useRef<THREE.Group>(null);
@@ -336,7 +349,6 @@ const EntityView = memo(function EntityView({
   const near = mesh.success && lods.length > 1 && !hologram.success ? mesh.data.near : undefined;
   const lod = features.lod === "detailed" ? lods[0] : lods[lods.length - (near ? 2 : 1)];
   const farLod = near ? lods[lods.length - 1] : undefined;
-  const shadows = features.shadows > 0;
   const lit = light.success && (light.data.when === "always" || ambience === "night");
   // Luz de verdad, solo las del lugar; las de la gente, un charco de luz en el suelo (nearby.ts: placeOwned).
   const real = features.pointLights && placeOwned(entity.owner);
@@ -353,7 +365,7 @@ const EntityView = memo(function EntityView({
   const moves = !!mv?.success || crumble;
   const inside = (
     <>
-      {prim.success && <Primitive {...prim.data} pbr={features.pbr} glow={glow(ambience, features.bloom, dim)} shadows={shadows} holo={holo} />}
+      {prim.success && <Primitive {...prim.data} pbr={features.pbr} glow={glow(ambience, features.bloom, dim)} moves={moves} holo={holo} />}
       {showLight && (
         <pointLight
           color={light.data.color}
@@ -367,9 +379,9 @@ const EntityView = memo(function EntityView({
           <SkipOnError url={assetUrl(lod.hash)}>
             <Suspense fallback={null}>
               {near && farLod && farLod !== lod ? (
-                <NearMesh far={farLod.hash} close={lod.hash} near={near} features={features} ambience={ambience} holo={holo} dim={dim} />
+                <NearMesh far={farLod.hash} close={lod.hash} near={near} features={features} ambience={ambience} holo={holo} dim={dim} moves={moves} />
               ) : (
-                <MeshAsset hash={lod.hash} features={features} ambience={ambience} holo={holo} dim={dim} />
+                <MeshAsset hash={lod.hash} features={features} ambience={ambience} holo={holo} dim={dim} moves={moves} />
               )}
             </Suspense>
           </SkipOnError>
@@ -458,21 +470,24 @@ function Material({ color, emissive, finish, pbr, glow }: PrimitiveV1Type & { pb
   );
 }
 
-function Primitive(props: PrimitiveV1Type & { pbr: boolean; glow: number; shadows: boolean; holo: Holo }) {
-  const { shape, size, emissive, shadows, holo } = props;
+function Primitive(props: PrimitiveV1Type & { pbr: boolean; glow: number; moves: boolean; holo: Holo }) {
+  const { shape, size, emissive, moves, holo } = props;
   const material = holo ? <primitive object={hologramMaterial(holo.color, holo.opacity)} attach="material" /> : <Material {...props} />;
-  const cast = shadows && !emissive && !holo;
-  const receive = shadows && !emissive && !holo;
+  const cast = !emissive && !holo && props.finish !== "glass" && shape !== "plane";
+  const sun = useCallback((m: THREE.Mesh | null) => void (m && castSun(m, cast, moves)), [cast, moves]);
+  useEffect(() => {
+    if (cast && !moves) sunDirty();
+  }, [cast, moves, shape, size]);
   switch (shape) {
     case "box":
-      return <mesh castShadow={cast} receiveShadow={receive}>{material}<boxGeometry args={size} /></mesh>;
+      return <mesh ref={sun}>{material}<boxGeometry args={size} /></mesh>;
     case "sphere":
-      return <mesh castShadow={cast} receiveShadow={receive}>{material}<sphereGeometry args={size[0] < 1 ? [size[0] / 2, 10, 8] : [size[0] / 2, 20, 14]} /></mesh>;
+      return <mesh ref={sun}>{material}<sphereGeometry args={size[0] < 1 ? [size[0] / 2, 10, 8] : [size[0] / 2, 20, 14]} /></mesh>;
     case "cylinder":
-      return <mesh castShadow={cast} receiveShadow={receive}>{material}<cylinderGeometry args={[size[0] / 2, size[0] / 2, size[1], size[0] < 2 ? 12 : 40]} /></mesh>;
+      return <mesh ref={sun}>{material}<cylinderGeometry args={[size[0] / 2, size[0] / 2, size[1], size[0] < 2 ? 12 : 40]} /></mesh>;
     case "plane":
       return (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow={receive}>
+        <mesh ref={sun} rotation={[-Math.PI / 2, 0, 0]}>
           {material}
           <planeGeometry args={[size[0], size[2]]} />
         </mesh>
@@ -585,7 +600,7 @@ function Spin({ on, children }: { on: boolean; children: ReactNode }) {
   return <group ref={g}>{children}</group>;
 }
 
-/** Avanza el reloj de los hologramas y de lo que gira (uno para todos). */
+/** Avanza el reloj de los hologramas y de lo que gira (uno para todos), y repasa qué textos se leen desde aquí. */
 function HologramClock() {
   useFrame((state) => {
     const t = state.clock.elapsedTime;
@@ -594,6 +609,8 @@ function HologramClock() {
       o.rotation.y = t * 1.1;
       o.position.y = Math.sin(t * 1.8) * 0.12;
     }
+    const { camera, gl } = state, at = camera.position;
+    cullTexts(at.x, at.y, at.z, gl.xr.isPresenting ? XR_PX : (camera.projectionMatrix.elements[5]! * gl.domElement.height) / 2, performance.now());
   });
   return null;
 }

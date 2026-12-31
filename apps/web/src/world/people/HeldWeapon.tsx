@@ -12,6 +12,7 @@ import { isWeaponId, type WeaponId } from "@xenxo/protocol";
 import { SEED_ASSETS } from "../../../../realtime/src/seed-assets";
 import { assetUrl } from "../../config";
 import { useGraphics } from "../graphics";
+import { castSun } from "../lit";
 import { lightweight } from "../materials";
 import type { Motion } from "../motion";
 import { useWarmed } from "../useWarmed";
@@ -65,7 +66,7 @@ export function WeaponModel({ id, shadow = true }: { id: WeaponId; shadow?: bool
     c.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || Array.isArray(m.material)) return;
-      m.castShadow = shadow;
+      castSun(m, shadow, true);
       if (!f.pbr) {
         let l = light.get(m.material);
         if (!l) light.set(m.material, (l = lightweight(m.material)));

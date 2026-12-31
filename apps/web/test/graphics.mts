@@ -18,6 +18,84 @@ const check = (ok: boolean, what: string) => {
 const DEVICE = process.env.XENXO_TEST_DEVICE;
 
 if (!DEVICE) {
+  {
+    const THREE = await import("three");
+    const { addText, cullTexts, isText, MIN_PX } = await import("../src/world/far-texts.ts");
+    const scene = new THREE.Scene();
+    const put = (z: number, fontSize: number, scale = 1) => {
+      const t = Object.assign(new THREE.Object3D(), { fontSize });
+      const g = new THREE.Group();
+      g.position.z = z;
+      g.scale.setScalar(scale);
+      scene.add(g.add(t));
+      addText(t);
+      return t;
+    };
+    // Con 1080 píxeles de alto y 70° de ángulo, un metro a un metro ocupa 771: una letra de 0,48 m se lee hasta los 82 m.
+    const px = 1080 / 2 / Math.tan((35 * Math.PI) / 180), reach = (0.48 * px) / MIN_PX;
+    const near = put(reach * 0.9, 0.48), far = put(reach * 1.1, 0.48), big = put(reach * 1.9, 0.48, 2), gone = put(5, 0.2);
+    scene.updateMatrixWorld();
+    const seen = (t: InstanceType<typeof THREE.Object3D>) => t.layers.isEnabled(0);
+    gone.layers.disable(0);
+    gone.removeFromParent();
+    cullTexts(0, 0, 0, px, 1000);
+    check(seen(near) && !seen(far) && seen(big), `textos: el que no se lee no se dibuja (una letra de 48 cm, hasta ${reach.toFixed(0)} m), según lo que mide de verdad`);
+    check(seen(gone) && !isText(gone) && isText(near), "el que sale de la escena se olvida y queda como estaba");
+    cullTexts(0, 0, reach * 0.5, px, 1050);
+    const early = seen(far);
+    cullTexts(0, 0, reach * 0.5, px, 1300);
+    check(!early && seen(far), "y al acercarse, vuelve (se repasa unas pocas veces por segundo)");
+  }
+  console.log("Que la gráfica no se quede atrás");
+  {
+    const { Pace, AHEAD, FULL } = await import("../src/world/pace.ts");
+    type Mark = { at: number };
+    /**
+     * `secs` segundos en una pantalla de `hz`, con una gráfica que tarda `ms` en cada imagen (de una en una) y cuya
+     * marca se ve `late` ms después de acabarla. Como en Chrome con Direct3D: cuando se le juntan 16, se para hasta
+     * acabarlas todas.
+     */
+    const play = ({ hz, ms, late = 1, secs = 6, paced = true, dead = false }: { hz: number; ms: number; late?: number; secs?: number; paced?: boolean; dead?: boolean }) => {
+      let now = 0, free = 0, most = 0, worst = 0, before = 0;
+      const ends: number[] = [];
+      const gl = {
+        SYNC_GPU_COMMANDS_COMPLETE: 1, SYNC_STATUS: 2, UNSIGNALED: 3,
+        fenceSync: () => ({ at: dead ? Infinity : free + late }) as Mark,
+        getSyncParameter: (s: Mark) => (s.at <= now ? 4 : 3),
+        deleteSync() {},
+        flush() {},
+      } as unknown as Parameters<InstanceType<typeof Pace>["ready"]>[0];
+      const p = new Pace();
+      const half = secs * 500;
+      let images = 0;
+      while (now < secs * 1000) {
+        const waiting = ends.filter((e) => e > now).length;
+        if (now > half) most = Math.max(most, waiting);
+        if (waiting >= 16) now = free;
+        if (!paced || p.ready(gl, now)) {
+          free = Math.max(free, now) + ms;
+          ends.push(free);
+          p.sent(gl, now);
+          if (now > half) {
+            images++;
+            worst = Math.max(worst, now - before);
+          }
+          before = now;
+        }
+        now += 1000 / hz;
+      }
+      return { fps: (images * 1000) / half, most, worst };
+    };
+    const was = play({ hz: 133, ms: 9.15, paced: false, secs: 12 }), is = play({ hz: 133, ms: 9.15, secs: 12 });
+    check(was.worst > 100 && is.worst < 25 && is.most <= AHEAD, `a 133 Hz con 9 ms por imagen: sin parones (el rato más largo, de ${was.worst.toFixed(0)} a ${is.worst.toFixed(0)} ms) y nunca más de ${AHEAD} por acabar`);
+    check(is.fps > (1000 / 9.15) * 0.95, `y a lo que da la gráfica (${is.fps.toFixed(0)} de ${(1000 / 9.15).toFixed(0)} por segundo)`);
+    const slow = play({ hz: 60, ms: 50, secs: 12 });
+    check(slow.fps > 19 && slow.worst < 70 && slow.most <= AHEAD, `con una gráfica muy justa (50 ms por imagen), seguidas y a lo que da (${slow.fps.toFixed(0)} por segundo)`);
+    const easy = play({ hz: 133, ms: 5 }), tardy = play({ hz: 60, ms: 9, late: 45 });
+    check(Math.round(easy.fps) === 133 && Math.round(tardy.fps) === 60, "si la gráfica llega, se dibujan todas (también donde las marcas se ven tarde)");
+    const dead = play({ hz: 60, ms: 5, dead: true, secs: 12 });
+    check(Math.round(dead.fps) === 60 && FULL > AHEAD, "y si las marcas no llegan nunca, a los pocos segundos se deja de contar");
+  }
   const { FpsWatch, slowBelow, lowerDpr, MIN_DPR, MIN_UPSCALED_DPR, LateDecline, LATE_STRIKES } = await import("../src/world/perf.ts");
   type Watch = InstanceType<typeof FpsWatch>;
   /** `secs` segundos a `fps`. Devuelve cuántas veces ha pedido bajar y el reloj al acabar. */
@@ -244,7 +322,8 @@ if (!DEVICE) {
     graphics.setLook("pixel");
     graphics.setXR(true);
     const xr = graphics.features;
-    check(xr.antialias && !xr.post && !xr.bloom && xr.shadows === 0 && xr.rain === 0, "en VR: MSAA, sin post-proceso, sin sombras y sin gotas");
+    check(xr.antialias && !xr.post && !xr.bloom && xr.rain === 0, "en VR: MSAA, sin post-proceso y sin gotas");
+    check(xr.shadows === 0 && !xr.sunSoft && xr.haze === 0 && xr.mirror === 0, "y de la luz del lugar, solo las sombras de su mapa, con una muestra: ni el lugar dibujado dos veces ni haces");
     check(xr.upscale === null && graphics.upscale === null && graphics.renderScale === 1, "en VR no se reescala (lo hace el visor), aunque en Ajustes ponga 50 %");
     check(graphics.sceneScale(1) === 1, "ni se ve en píxeles");
     check(graphics.features === xr, "y el mismo objeto cada vez");
@@ -253,6 +332,11 @@ if (!DEVICE) {
     check(graphics.features === first && graphics.renderScale === 0.5 && graphics.upscale === "pixel", "al salir de la VR vuelve lo de antes");
     graphics.setLook("normal");
     graphics.setScalePref("auto");
+    // Si no llega, lo primero que se quita es el reflejo del suelo (World.tsx, FpsGuard); y elegir el nivel lo devuelve.
+    graphics.mirrorOff = true;
+    check(graphics.features === first, "quitar el reflejo del suelo no rehace nada (los charcos siguen, sin imagen)");
+    graphics.setPref("auto");
+    check(!graphics.mirrorOff, "y vuelve al elegir el nivel");
     // Bajar de nivel no cambia el tamaño del canvas: se vaciaría con la escena a la vista.
     check(graphics.canvasDpr(first) === first.dpr, "el canvas, con la resolución del nivel");
     const before = graphics.tier;
@@ -266,7 +350,8 @@ if (!DEVICE) {
     for (const tier of TIERS) {
       graphics.setPref(tier);
       const f = graphics.features;
-      check(f === graphics.features && f.antialias && !f.post && !f.bloom && f.shadows === 0 && !f.pointLights && f.lightPools, `«${tier}»: MSAA, sin post-proceso ni sombras ni luces puntuales, y el mismo objeto cada vez`);
+      check(f === graphics.features && f.antialias && !f.post && !f.bloom && !f.pointLights && f.lightPools, `«${tier}»: MSAA, sin post-proceso ni luces puntuales, y el mismo objeto cada vez`);
+      check(f.sunMap <= 2048 && (DEVICE === "quest" || f.sunMap > 0) && f.shadows === 0 && f.haze <= 5 && !f.mirrorAll, `«${tier}»: sombras del sol, las del mapa del lugar (${f.sunMap}); nada de mapas en cada imagen`);
       check(f.upscale === (tier === "low" ? "easu" : "fsr"), `«${tier}»: reescala con ${f.upscale === "easu" ? "EASU (una pasada)" : "FSR 1 entero"}`);
     }
     graphics.setPref("auto");
@@ -276,6 +361,7 @@ if (!DEVICE) {
       graphics.setXR(true);
       const xr = graphics.features;
       check(xr === graphics.features && xr.rain === 0 && xr.clipFps === 0 && xr.dpr[1] === 1 && xr.upscale === null, "dentro de las gafas: sin gotas, sin grabar, a resolución nativa y sin reescalar, y el mismo objeto cada vez");
+      check(xr.sunMap === 2048 && !xr.sunSoft && xr.haze === 0 && xr.mirror === 0, "con las sombras del sol del lugar (una muestra), sin haces y con los charcos sin imagen");
       graphics.setXR(false);
     }
   }

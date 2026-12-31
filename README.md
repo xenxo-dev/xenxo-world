@@ -174,12 +174,12 @@ El servidor manda a todos el mismo mundo (datos). Cada navegador elige cómo dib
 
 | Nivel | Para quién | Qué añade |
 |---|---|---|
-| Ahorro | Gafas y móviles modestos, PCs sin gráfica | Texturas de 512 px, oclusión horneada, neones con halo y charcos de luz |
-| Media | Quest 3/Pro, móviles potentes, portátiles con gráfica integrada | Relieve de las texturas, cielo real; en escritorio, resplandor de neones (bloom). En VR y móvil, sin post-proceso ni sombras |
-| Alta | PCs con gráfica dedicada | Sombras, suelo que refleja la plaza, luces de farolas |
+| Ahorro | Gafas y móviles modestos, PCs sin gráfica | Sombras de los edificios al sol, el color de cada lugar, texturas de 512 px, oclusión horneada, neones con halo y charcos de luz |
+| Media | Quest 3/Pro, móviles potentes, portátiles con gráfica integrada | Relieve de las texturas, cielo real, haces de sol y suelo mojado que refleja los neones (en las gafas, no); en escritorio, resplandor de neones (bloom) |
+| Alta | PCs con gráfica dedicada | Sombras nítidas también de lo que se mueve, reflejos también de la gente, luces de farolas |
 | Ultra | Gráficas potentes (RTX, Radeon RX 6000+, Apple M2+) | Más resolución de sombras y reflejos, oclusión ambiental, más ciudad |
 
-Si los FPS caen, primero se dibuja la escena a menos resolución, que [FSR 1 de AMD](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (de código abierto) reescala al tamaño de la pantalla con nitidez, hasta la mitad de cada lado; y si no basta, baja un nivel solo. Las dos cosas se pueden fijar a mano en *Ajustes* (calidad y resolución: 100, 75 o 50 %), igual que el ambiente: de día la plaza mediterránea, de noche la ciudad de neón (en automático, según la hora del visitante). Los efectos de los niveles altos se descargan aparte: las gafas y los móviles nunca los bajan.
+Si los FPS caen, primero se quita el reflejo del suelo, después se dibuja la escena a menos resolución, que [FSR 1 de AMD](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (de código abierto) reescala al tamaño de la pantalla con nitidez, hasta la mitad de cada lado; y si no basta, baja un nivel solo. Las dos cosas se pueden fijar a mano en *Ajustes* (calidad y resolución: 100, 75 o 50 %), igual que el ambiente: de día la plaza mediterránea, de noche la ciudad de neón (en automático, según la hora del visitante). Los efectos de los niveles altos se descargan aparte: las gafas y los móviles nunca los bajan.
 
 ## Desplegar (gratis para empezar)
 

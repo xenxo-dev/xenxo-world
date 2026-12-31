@@ -23,19 +23,12 @@
  * (`linearToOutputTexel`): hacia la pantalla o las gafas, sRGB; hacia un búfer, ninguna.
  */
 import * as THREE from "three";
+import { FILM_END, patchFilm } from "./film";
 
-export const DISPLAY_GLSL = /* glsl */ `
-  bool xenxoLinearOut() { return linearToOutputTexel(vec4(0.5, 0.5, 0.5, 1.0)).r < 0.6; }
-  // ACESFilmicToneMapping de Three.js (con exposición 1), tal cual.
-  vec3 xenxoAces(vec3 color) {
-    const mat3 inMat = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
-    const mat3 outMat = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
-    vec3 v = inMat * (color / 0.6);
-    vec3 a = v * (v + 0.0245786) - 0.000090537;
-    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-    return clamp(outMat * (a / b), 0.0, 1.0);
-  }
-  // Su inversa: qué hay que pintar para que, tras el mapeo, salga ese color.
+/** La inversa del mapeo de tonos (ACES): qué hay que pintar para que, tras él, salga ese color. (Un shader puede llevarla ya de otro añadido: solo cuenta la primera.) */
+export const UNACES_GLSL = /* glsl */ `
+  #ifndef XENXO_UNACES
+  #define XENXO_UNACES
   vec3 xenxoUnAces(vec3 shown) {
     const mat3 inInv = mat3(vec3(1.76474, -0.14703, -0.03634), vec3(-0.67578, 1.16025, -0.16244), vec3(-0.08896, -0.01322, 1.19877));
     const mat3 outInv = mat3(vec3(0.64304, 0.05927, 0.00596), vec3(0.31119, 0.93144, 0.06393), vec3(0.04578, 0.00929, 0.93012));
@@ -45,6 +38,21 @@ export const DISPLAY_GLSL = /* glsl */ `
     vec3 C = -(0.000090537 + 0.238081 * y);
     vec3 v = (-B + sqrt(max(B * B - 4.0 * A * C, 0.0))) / (2.0 * A);
     return max(inInv * v, 0.0) * 0.6;
+  }
+  #endif
+`;
+
+export const DISPLAY_GLSL = /* glsl */ `
+  ${UNACES_GLSL}
+  bool xenxoLinearOut() { return linearToOutputTexel(vec4(0.5, 0.5, 0.5, 1.0)).r < 0.6; }
+  // ACESFilmicToneMapping de Three.js (con exposición 1), tal cual.
+  vec3 xenxoAces(vec3 color) {
+    const mat3 inMat = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+    const mat3 outMat = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+    vec3 v = inMat * (color / 0.6);
+    vec3 a = v * (v + 0.0245786) - 0.000090537;
+    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return clamp(outMat * (a / b), 0.0, 1.0);
   }
   vec3 xenxoShown(vec3 c) {
     if (!xenxoLinearOut()) return c;
@@ -71,14 +79,20 @@ const SANE = /* glsl */ `
 `;
 
 /**
- * La bruma de los materiales de Three.js, igual por los dos caminos (ver arriba), y nada que no sea un
+ * La bruma de los materiales de Three.js, igual por los dos caminos (ver arriba), nada que no sea un
  * número en lo que sale de ellos (`SANE`; los shaders propios, que acaban en `colorspace_fragment`,
- * también). Una vez, antes de que se compile ningún material.
+ * también) y, lo último, el color del lugar (film.ts): tras la bruma o, en lo que no la lleva, tras pasar a
+ * sRGB. Una vez, antes de que se compile ningún material.
  */
 export function patchFog() {
   if (patched) return;
   patched = true;
-  THREE.ShaderChunk.colorspace_fragment += SANE;
+  patchFilm();
+  THREE.ShaderChunk.colorspace_fragment += `${SANE}
+#ifndef USE_FOG
+${FILM_END}
+#endif
+`;
   THREE.ShaderChunk.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
 	float xenxoAir = 0.0;
@@ -98,6 +112,8 @@ export function patchFog() {
 	} else {
 		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
 	}
+${SANE}
+${FILM_END}
 #endif
-${SANE}`;
+`;
 }

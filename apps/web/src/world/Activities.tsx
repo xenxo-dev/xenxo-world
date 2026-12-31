@@ -61,7 +61,8 @@ function glow(color: string, opacity: number) {
   const key = `${color}:${opacity}`;
   let m = MATS.get(key);
   if (!m) {
-    m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    // De dos caras y transparente, Three.js lo dibuja dos veces (y busca su shader otras dos); sumando luz da igual el orden.
+    m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     MATS.set(key, m);
   }
   return m;
@@ -375,7 +376,7 @@ const chevronGeo = (() => {
   g.rotateX(-Math.PI / 2); // tumbada; la punta hacia −Z (adelante)
   return g;
 })();
-const CHEVRON_MATS = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: "#36d9ff", transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+const CHEVRON_MATS = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: "#36d9ff", transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
 
 function BoostPads({ zones }: { zones: Zone[] }) {
   const pads = zones.filter((z) => z.kind === "boost");
