@@ -64,7 +64,8 @@ function watch() {
   };
 }
 
-for (const [i, c] of cases.entries()) {
+/** Abre un caso. `true` si va bien; `null` si no ha llegado a verse sin que la gráfica tenga la culpa (se repite una vez). */
+async function look(i, c) {
   const [place, ambience, quality, ...rest] = c.split(/\s+/);
   const touch = rest.includes("touch"), secs = Number(process.env.SECS ?? 120);
   const dir = mkdtempSync(join(tmpdir(), "xenxo-d3d-"));
@@ -106,11 +107,22 @@ for (const [i, c] of cases.entries()) {
   if (st?.bad.length) console.log("shaders que no compilan:\n" + [...new Set(st.bad)].slice(0, 6).join("\n---\n"));
   if (warns.size) console.log("lo que dice el compilador de Direct3D:\n" + [...warns].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([w, n]) => `   ${n}× ${w.slice(0, 200)}`).join("\n"));
   if (errs.length) console.log("avisos:\n" + [...new Set(errs)].slice(0, 12).join("\n"));
-  if (st?.lost || !st?.gpu || st?.bad.length || gone === null) bad++;
   await ctx.close().catch(() => {});
   // Lo que deja Chrome si se cae el proceso de la gráfica.
   const walk = (d) => existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((f) => f.isDirectory() ? walk(join(d, f.name)) : [join(d, f.name)]) : [];
   for (const f of walk(join(dir, "Crashpad")).filter((f) => f.endsWith(".dmp"))) { const to = join(out, `${i}-${f.split(/[\\/]/).pop()}`); copyFileSync(f, to); console.log("volcado: " + to); }
   console.log(`(${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+  if (st?.lost || st?.bad.length) return false;
+  return st?.gpu && gone !== null ? true : null;
 }
+
+for (const [i, c] of cases.entries()) {
+  let ok = await look(i, c);
+  if (ok === null) {
+    console.log("no ha llegado a verse: otra vez");
+    ok = await look(i, c);
+  }
+  if (!ok) bad++;
+}
+console.log(bad ? `\n${bad} de ${cases.length} casos MAL` : `\nLos ${cases.length} casos, bien`);
 process.exit(bad ? 1 : 0);

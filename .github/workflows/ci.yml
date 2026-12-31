@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, prueba-windows]
   pull_request: {}
 
 permissions:
@@ -124,3 +124,66 @@ jobs:
           XENXO_URL: http://localhost:8787
       - if: failure()
         run: cat apps/realtime/wrangler.log
+
+  # El mundo en un Windows de verdad: allí el navegador traduce los shaders a Direct3D, que no admite todo lo que
+  # se traga la gráfica por software de Linux. Uno solo que no le valga deja el mundo en blanco en cualquier PC
+  # (pasó el 28/12/2026). La web se compila aparte y las dos cosas van a la vez que lo de arriba.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @xenxo/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: apps/web/dist
+          retention-days: 1
+  windows:
+    needs: web
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm i --no-save playwright@1.66.1
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: apps/web/dist
+      - name: Arrancar la web y el servidor
+        run: |
+          printf 'TOKEN_SECRET=%s\nAGENT_KEYS=\nDO_JURISDICTION=\nRP_ID=localhost\n' "$(openssl rand -hex 32)" > apps/realtime/.dev.vars
+          (cd apps/realtime && npx wrangler dev --port 8787 > ../../servidor.log 2>&1 &)
+          (cd apps/web && npx vite preview --port 5173 --host localhost > ../../web.log 2>&1 &)
+          for i in $(seq 1 90); do curl -sf http://localhost:8787/health && break; sleep 1; done
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:5173/ && break; sleep 1; done
+      # Cada nivel compila otros shaders, y cada lugar los suyos: el nexo y la plaza (las farolas y la foto de los
+      # reflejos), la lluvia, el sol, el suelo que refleja y, con `touch`, sin post-proceso (móviles y táctiles).
+      - name: El mundo con Direct3D
+        env:
+          OUT: d3d-out
+          # Que Git Bash no cambie las rutas del mundo («/d/plaza») por rutas de Windows.
+          MSYS_NO_PATHCONV: "1"
+          MSYS2_ARG_CONV_EXCL: "*"
+        run: node tools/perf/d3d.mjs "/ night low" "/d/plaza night ultra" "/d/cero night high" "/d/vertical day ultra" "/d/arcade night medium" "/d/vertical/patio day medium touch"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          retention-days: 3
+          path: |
+            d3d-out
+            servidor.log
+            web.log
