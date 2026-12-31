@@ -24,6 +24,7 @@ import { PhotoSky, Sky, SKY } from "./Sky";
 import { patchFog } from "./display";
 import { filmOf, setGrade } from "./film";
 import { floorSeen, patchLit, setBeams, setStreet } from "./lit";
+import { drawn, myTurn, pace } from "./pace";
 import { drawWorld, endXR, xrFrame } from "./passes";
 import { Sunlight } from "./Sunlight";
 import { Mirror } from "./Mirror";
@@ -430,7 +431,7 @@ function hookLoading() {
  */
 function FpsGuard({ fixed }: { fixed: boolean }) {
   const watch = useMemo(() => new FpsWatch(), []);
-  const seen = useRef({ place: "", tier: "", ambience: "", res: "", tierAt: 0 });
+  const seen = useRef({ place: "", tier: "", ambience: "", res: "", tierAt: 0, images: -1 });
   useEffect(() => {
     hookLoading();
     const hidden = () => watch.rest(performance.now(), LOADED_MS);
@@ -467,6 +468,9 @@ function FpsGuard({ fixed }: { fixed: boolean }) {
         watch.rest(now);
       }
     }
+    // Lo que cuenta son las imágenes que se dibujan: si la gráfica no llega, alguna vez no toca (world/pace.ts).
+    if (!busy && !graphics.inXR && k.images === pace.images) return;
+    k.images = pace.images;
     if (!watch.frame(now, busy)) return;
     // Lo primero, el reflejo del suelo: es dibujar el lugar otra vez, y quitarlo no se nota al hacerlo.
     if (!graphics.mirrorOff && floorSeen()) {
@@ -576,7 +580,7 @@ function DirectRender({ enabled, fixed }: { enabled: boolean; fixed: boolean }) 
   const up = useMemo(() => upscalerFor(gl), [gl]);
   useEffect(holdUpscaler, []);
   useFrame(({ gl, scene, camera }) => {
-    if (!enabled) return;
+    if (!enabled || !myTurn(gl, scene, camera)) return;
     const mode = gl.xr.isPresenting ? null : graphics.upscale;
     drawWorld(gl, scene, camera, () => {
       if (!mode || !up.begin(gl, fixed ? 1 : graphics.sceneScale(gl.getPixelRatio()))) {
@@ -595,6 +599,7 @@ function DirectRender({ enabled, fixed }: { enabled: boolean; fixed: boolean }) 
         gl.render(scene, camera);
       }
     });
+    drawn(gl);
   }, 1);
   return null;
 }

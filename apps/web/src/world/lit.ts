@@ -422,6 +422,34 @@ let patched = false;
  * Añade todo esto a los materiales con luz de Three.js. Una vez, antes de que se compile ninguno. Los
  * materiales que retocan su shader (`onBeforeCompile`) siguen igual: sus `#include` están donde estaban.
  */
+const ifLights = (kind: string) => `#if ( NUM_${kind}_LIGHTS > 0 ) && defined( RE_Direct )`;
+
+/**
+ * Las farolas y los rótulos del lugar (`light@1`), en un bucle de verdad y solo las que llegan a cada punto. Three.js
+ * escribe la cuenta entera una vez por luz: con las quince de la plaza de noche, cada shader era enorme (en un PC de
+ * verdad, el controlador de la gráfica se paraba un cuarto de segundo con cada uno, dos veces por segundo, durante
+ * medio minuto) y cada píxel las echaba todas, también las que no le llegan. Se ve exactamente igual.
+ */
+const LAMPS = `${ifLights("POINT")}
+
+	for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+
+		vec3 xLampTo = pointLights[ i ].position - geometryPosition;
+		float xLampReach = pointLights[ i ].distance;
+
+		if ( xLampReach <= 0.0 || dot( xLampTo, xLampTo ) < xLampReach * xLampReach ) {
+
+			getPointLightInfo( pointLights[ i ], geometryPosition, directLight );
+			RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+
+		}
+
+	}
+
+#endif
+
+`;
+
 export function patchLit() {
   if (patched) return;
   patched = true;
@@ -447,6 +475,9 @@ export function patchLit() {
 			if ( xStreet[ 1 ].w > 0.0 ) irradiance += xenxoStreet( xenxoW );
 			#endif`,
   );
+  const from = begin.indexOf(ifLights("POINT")), to = begin.indexOf(ifLights("SPOT"));
+  if (from < 0 || to < from) throw new Error("lit.ts: Three.js ha cambiado las luces");
+  begin = begin.slice(0, from) + LAMPS + begin.slice(to);
   for (const id of ["physical", "standard", "lambert", "phong"] as const) {
     const lib = THREE.ShaderLib[id];
     lib.fragmentShader = lib.fragmentShader

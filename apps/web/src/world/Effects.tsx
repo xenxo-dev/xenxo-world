@@ -11,6 +11,7 @@ import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping } from "@react-three/pos
 import { ToneMappingMode, type EffectComposer as Composer, type Pass } from "postprocessing";
 import { holdUpscaler, upscalerFor } from "./fsr";
 import { graphics, type Ambience, type Features } from "./graphics";
+import { drawn, myTurn } from "./pace";
 import { drawWorld } from "./passes";
 
 /**
@@ -80,7 +81,7 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
   useEffect(holdUpscaler, []);
   useFrame(({ gl, scene, camera }, delta) => {
     const c = composer.current;
-    if (!enabled || !c) return;
+    if (!enabled || !c || !myTurn(gl, scene, camera)) return;
     const mode = gl.xr.isPresenting ? null : graphics.upscale;
     const on = !!mode && up.begin(gl, fixed ? 1 : graphics.sceneScale(gl.getPixelRatio()));
     if (on) fit(c, up.size.x, up.size.y, sized.current);
@@ -97,6 +98,7 @@ function ComposerRender({ composer, enabled, fixed }: { composer: RefObject<Comp
     }
     // Si la copia del lienzo falla en este equipo, desde la próxima imagen se dibuja entero.
     if (on && mode && !up.end(gl, mode)) graphics.upscaleBroken = true;
+    drawn(gl);
   }, 1);
   return null;
 }

@@ -7,10 +7,10 @@
  *  - solo cuando se nota: donde llueve (Weather.tsx dice cuánto de mojado está) y, de noche, en las calles
  *    con neones; nunca desde muy arriba;
  *  - a menos resolución (`Features.mirror`) y sin lo que no se vería (`notMirrored`);
- *  - solo lo grande y lo que brilla (`choose`): los edificios, los neones, la ciudad del fondo, el cielo y uno
+ *  - solo lo grande y lo que brilla (`leave`): los edificios, los neones, la ciudad del fondo, el cielo y uno
  *    mismo; en los niveles altos (`Features.mirrorAll`), también lo mediano y la gente. Nunca los textos ni lo
  *    menudo. En una calle son unas decenas de dibujos, no cientos (con todo, en un PC de verdad, un tercio de
- *    lo que cuesta la imagen);
+ *    lo que cuesta la imagen). Las luces, siempre todas: con una menos, cada shader sería otro;
  *  - y si el equipo no llega, es lo primero que se quita (`graphics.mirrorOff`: World.tsx → FpsGuard), sin
  *    recompilar nada.
  * Sin imagen (el nivel ligero, las gafas, o quitado), los charcos siguen: reflejan el tono del cielo.
@@ -36,8 +36,6 @@ import { rainLevel, rainy, wetness } from "./Weather";
 const IDS = new Map((districts.districts as { id: string; chunk: string }[]).map((d) => [d.chunk, d.id]));
 const ROOMS = (lives as unknown as { districts: Record<string, { rooms: { rect: number[] }[] }> }).districts;
 
-/** La capa de Three.js con lo que sale en el reflejo. */
-const MIRRORED = 12;
 /** Lo que mide lo más pequeño que sale (el radio de su esfera, m; el segundo, en los niveles altos), y cada cuánto se repasa la escena (ms). */
 const BIG = 1.6;
 const MEDIUM = 0.95;
@@ -87,25 +85,25 @@ export function mirrorCamera(camera: THREE.Camera, y: number, out: THREE.Perspec
 
 const _scale = new THREE.Vector3();
 /**
- * Lo que sale en el reflejo: las luces (si faltaran, cada shader sería otro), lo grande (`big`: el radio de lo más
- * pequeño), lo que diga `userData.mirror` (uno mismo) y, con `people`, la gente. Los textos y las líneas, no.
+ * Apunta en `out` lo que no sale en el reflejo: lo más pequeño que `big` (el radio de su esfera), los textos, las
+ * líneas y, sin `people`, la gente. Lo que diga `userData.mirror` (uno mismo) sale entero. Es una lista de lo que
+ * se quita, y no de lo que sale, por las luces: una que llegue entre un repaso y otro está también en el reflejo.
  */
-function choose(o: THREE.Object3D, whole: boolean, big: number, people: boolean) {
+function leave(o: THREE.Object3D, whole: boolean, big: number, people: boolean, out: THREE.Object3D[]) {
   const mine = whole || o.userData.mirror === true;
-  const m = o as THREE.Mesh & THREE.InstancedMesh & THREE.SkinnedMesh & THREE.Light;
-  let yes = m.isLight === true;
-  if (m.isMesh && !isText(o)) {
-    if (mine || m.isSkinnedMesh) yes = mine || people;
-    else if (m.frustumCulled === false) yes = true;
-    else {
+  const m = o as THREE.Mesh & THREE.InstancedMesh & THREE.SkinnedMesh & THREE.Line & THREE.Points & THREE.Sprite;
+  if (m.isMesh || m.isLine || m.isPoints || m.isSprite) {
+    let shown = mine;
+    if (!m.isMesh || isText(o)) shown = false;
+    else if (!mine && m.isSkinnedMesh) shown = people;
+    else if (!mine) {
       const g = m.geometry;
       if (!g.boundingSphere) g.computeBoundingSphere();
-      yes = m.isInstancedMesh || (g.boundingSphere?.radius ?? 0) * _scale.setFromMatrixScale(o.matrixWorld).x > big;
+      shown = m.frustumCulled === false || m.isInstancedMesh || (g.boundingSphere?.radius ?? 0) * _scale.setFromMatrixScale(o.matrixWorld).x > big;
     }
+    if (!shown) out.push(o);
   }
-  if (yes) o.layers.enable(MIRRORED);
-  else o.layers.disable(MIRRORED);
-  for (const c of o.children) choose(c, mine, big, people);
+  for (const c of o.children) leave(c, mine, big, people, out);
 }
 
 /** `theme`: de qué lugar es el acabado (film.ts). */
@@ -139,12 +137,19 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
   useEffect(() => {
     if (!on) return;
     const cam = new THREE.PerspectiveCamera();
-    cam.layers.set(MIRRORED);
     const size = new THREE.Vector2(), css = new THREE.Vector2();
     const seen: THREE.Object3D[] = [];
+    // Lo que no sale (`leave`), y en qué capas estaba cada cosa: mientras se dibuja el reflejo, en ninguna.
+    const out: THREE.Object3D[] = [], masks: number[] = [];
     let copy: THREE.FramebufferTexture | null = null;
     let chosen = -1, version = -1, at = -1e9;
     let odd = false, have = false;
+    /** Sin reflejo ahora mismo: al volver, se repasa la escena (y no se guarda lo que ya no esté en ella). */
+    const rest = () => {
+      have = false;
+      out.length = 0;
+      at = -1e9;
+    };
     const off = addPass((gl, scene, camera) => {
       const y = lit.xFloor.value[1]!;
       const wet = wets ? wetness(Date.now(), ambience) : 0;
@@ -152,7 +157,7 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
       // Desde muy arriba (La Trastorre) o por debajo del suelo no se ve.
       if ((wet <= 0 && gloss <= 0) || high < 0.05 || high > lit.xFloor.value[3]!) {
         setFloor(null, 0, SKY_TONE[ambience]);
-        have = false;
+        rest();
         return;
       }
       const w = lit.xWet.value;
@@ -163,7 +168,7 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
       if (scale <= 0 || graphics.mirrorOff || gl.xr.isPresenting) {
         // Sin imagen: solo los charcos, con el tono del cielo.
         setFloor(null, wet > 0 ? 1 : 0, SKY_TONE[ambience]);
-        have = false;
+        rest();
         return;
       }
       // En los equipos justos, una de cada dos imágenes: la otra lee la de antes desde donde se hizo, y no
@@ -175,7 +180,8 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
         at = now;
         chosen = sunChanges();
         version = world.getEntitiesVersion();
-        choose(scene, false, all ? MEDIUM : BIG, all);
+        out.length = 0;
+        leave(scene, false, all ? MEDIUM : BIG, all, out);
       }
       gl.getDrawingBufferSize(size);
       const W = Math.max(16, Math.round(size.x * scale)), H = Math.max(16, Math.round(size.y * scale));
@@ -188,6 +194,11 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
         if (!o.visible) continue;
         o.visible = false;
         seen.push(o);
+      }
+      for (let i = 0; i < out.length; i++) {
+        const l = out[i]!.layers;
+        masks[i] = l.mask;
+        l.mask = 0;
       }
       // Con las sombras del sol, pero sin suelo que refleje (sería dibujar en lo que se está leyendo) y sin
       // el color del lugar (se le pasa al final a la imagen entera).
@@ -211,6 +222,7 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
       } finally {
         litOn(false);
         for (const o of seen) o.visible = true;
+        for (let i = 0; i < out.length; i++) out[i]!.layers.mask = masks[i]!;
         gl.autoClear = autoClear;
         gl.setRenderTarget(prev, face, mip);
         if (!rt) {
