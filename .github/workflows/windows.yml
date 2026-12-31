@@ -1,0 +1,66 @@
+name: Windows
+on:
+  push:
+    branches: [prueba-windows]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      matrix:
+        ref: [nueva]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref == 'antes' && '8cb3fa65749c9cb8519c5d286e981113c7de8500' || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build -w @xenxo/web
+      - uses: actions/upload-artifact@v4
+        with: { name: "web-${{ matrix.ref }}", path: apps/web/dist, retention-days: 3 }
+  d3d:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [nueva]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm i --no-save playwright
+      - uses: actions/download-artifact@v4
+        with: { name: "web-${{ matrix.ref }}", path: apps/web/dist }
+      - name: Servidores
+        run: |
+          printf 'TOKEN_SECRET=%s\nAGENT_KEYS=\nDO_JURISDICTION=\nRP_ID=localhost\n' "$(openssl rand -hex 32)" > apps/realtime/.dev.vars
+          (cd apps/realtime && npx wrangler dev --port 8787 > ../../rt.log 2>&1 &)
+          (cd apps/web && npx vite preview --port 5173 --host localhost > ../../web.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://localhost:8787/health && break; sleep 1; done
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:5173/ && break; sleep 1; done
+          tail -n 5 rt.log; echo ---; tail -n 5 web.log
+      - name: El mundo con Direct3D
+        env: { OUT: d3d-out, DEBUG: "pw:browser*", MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" }
+        run: node tools/perf/d3d.mjs "/ night low" "/ day ultra" "/d/plaza day medium" "/d/plaza night ultra" "/d/cero night high" "/d/cero day medium touch" "/d/arcade night ultra" "/d/pixel day high" "/d/taller day low" "/d/vertical/patio day medium touch" "/d/vertical/trastorre day ultra" "/d/vertical night high" 2> chrome.log || true; grep -v launching chrome.log | grep -iE "gpu process|exit_code|GpuWatchdog|device removed|hung|D3D11|ERROR:(gpu|angle|gles|shared|command)" | sed 's/^[^ ]* //' | cut -c1-400 | sort | uniq -c | sort -rn | head -40
+      - name: Volcados
+        if: always()
+        run: |
+          pip install -q minidump || true
+          for f in d3d-out/*.dmp; do [ -f "$f" ] || continue; echo "== $f"; python -m minidump -e -m "$f" 2>/dev/null | head -60 || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "d3d-${{ matrix.ref }}"
+          retention-days: 3
+          path: |
+            d3d-out
+            chrome.log
+            rt.log
+            web.log

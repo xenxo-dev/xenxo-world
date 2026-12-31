@@ -474,7 +474,6 @@ export async function buildPreview(r: Recipe): Promise<{ group: THREE.Group; sha
     const mesh = new THREE.Mesh(geometry(pos, bin, idx), mats[i]);
     mesh.name = p.id;
     mesh.renderOrder = p.z;
-    mesh.castShadow = true;
     group.add(mesh);
     // Lo alto de la cabeza (sin pelo ni gorro): para encuadrar la cara a la altura de cada funda.
     if (p.cat === "body") {

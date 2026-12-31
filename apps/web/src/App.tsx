@@ -37,6 +37,7 @@ import { TouchJoystick } from "./world/TouchJoystick";
 import { TouchCarControls } from "./world/TouchCarControls";
 import { ambient } from "./world/ambient-audio";
 import { graphics } from "./world/graphics";
+import { NoGpu } from "./Crash";
 import { splashDone, splashProgress } from "./splash";
 import { appPath, placeRoute } from "./routes";
 import { directPlace } from "./world/guide";
@@ -204,9 +205,11 @@ export function App() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-noche text-cal">
-      <Suspense fallback={null}>
-        <World active={inWorld && !game} paused={game?.stage === "play"} />
-      </Suspense>
+      <NoGpu active={inWorld && !game}>
+        <Suspense fallback={null}>
+          <World active={inWorld && !game} paused={game?.stage === "play"} />
+        </Suspense>
+      </NoGpu>
 
       {game?.stage === "gate" && game.project.game && (
         <Gate
