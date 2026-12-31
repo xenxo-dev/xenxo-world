@@ -7,9 +7,10 @@
  *  - solo cuando se nota: donde llueve (Weather.tsx dice cuánto de mojado está) y, de noche, en las calles
  *    con neones; nunca desde muy arriba;
  *  - a menos resolución (`Features.mirror`) y sin lo que no se vería (`notMirrored`);
- *  - en los móviles y el nivel medio, solo lo grande y lo que brilla (`Features.mirrorAll` = false): los
- *    edificios, los neones, la ciudad del fondo, el cielo y uno mismo. En una calle son unas decenas de
- *    dibujos, no cientos;
+ *  - solo lo grande y lo que brilla (`choose`): los edificios, los neones, la ciudad del fondo, el cielo y uno
+ *    mismo; en los niveles altos (`Features.mirrorAll`), también lo mediano y la gente. Nunca los textos ni lo
+ *    menudo. En una calle son unas decenas de dibujos, no cientos (con todo, en un PC de verdad, un tercio de
+ *    lo que cuesta la imagen);
  *  - y si el equipo no llega, es lo primero que se quita (`graphics.mirrorOff`: World.tsx → FpsGuard), sin
  *    recompilar nada.
  * Sin imagen (el nivel ligero, las gafas, o quitado), los charcos siguen: reflejan el tono del cielo.
@@ -26,6 +27,7 @@ import districts from "../../../realtime/src/districts.json";
 import { usePlace, world } from "../net/world-store";
 import { filmOf, gradeOn } from "./film";
 import { viewportUnits } from "./fsr";
+import { isText } from "./far-texts";
 import { graphics, type Ambience, type Features } from "./graphics";
 import { DRY_MAX, lit, litOn, notMirrored, setFloor, sunChanges } from "./lit";
 import { addPass } from "./passes";
@@ -34,10 +36,11 @@ import { rainLevel, rainy, wetness } from "./Weather";
 const IDS = new Map((districts.districts as { id: string; chunk: string }[]).map((d) => [d.chunk, d.id]));
 const ROOMS = (lives as unknown as { districts: Record<string, { rooms: { rect: number[] }[] }> }).districts;
 
-/** La capa de Three.js con lo que sale en el reflejo cuando no sale todo. */
+/** La capa de Three.js con lo que sale en el reflejo. */
 const MIRRORED = 12;
-/** Lo que mide lo más pequeño que sale (el radio de su esfera, m), y cada cuánto se repasa la escena (ms). */
+/** Lo que mide lo más pequeño que sale (el radio de su esfera, m; el segundo, en los niveles altos), y cada cuánto se repasa la escena (ms). */
 const BIG = 1.6;
+const MEDIUM = 0.95;
 const LOOK_AGAIN_MS = 2000;
 /** El cielo que refleja un charco sin imagen, de día y de noche (luz de la escena, antes del mapeo de tonos). */
 const SKY_TONE = { day: [0.42, 0.5, 0.6], night: [0.03, 0.035, 0.07] } as const;
@@ -84,24 +87,25 @@ export function mirrorCamera(camera: THREE.Camera, y: number, out: THREE.Perspec
 
 const _scale = new THREE.Vector3();
 /**
- * Lo que sale en el reflejo cuando no sale todo: las luces (si faltaran, cada shader sería otro), lo grande y
- * lo que diga `userData.mirror` (uno mismo). Los textos, las líneas y la gente, no.
+ * Lo que sale en el reflejo: las luces (si faltaran, cada shader sería otro), lo grande (`big`: el radio de lo más
+ * pequeño), lo que diga `userData.mirror` (uno mismo) y, con `people`, la gente. Los textos y las líneas, no.
  */
-function choose(o: THREE.Object3D, whole: boolean) {
+function choose(o: THREE.Object3D, whole: boolean, big: number, people: boolean) {
   const mine = whole || o.userData.mirror === true;
   const m = o as THREE.Mesh & THREE.InstancedMesh & THREE.SkinnedMesh & THREE.Light;
   let yes = m.isLight === true;
-  if (m.isMesh) {
-    if (mine || m.frustumCulled === false) yes = mine || !m.isSkinnedMesh;
-    else if (!m.isSkinnedMesh) {
+  if (m.isMesh && !isText(o)) {
+    if (mine || m.isSkinnedMesh) yes = mine || people;
+    else if (m.frustumCulled === false) yes = true;
+    else {
       const g = m.geometry;
       if (!g.boundingSphere) g.computeBoundingSphere();
-      yes = m.isInstancedMesh || (g.boundingSphere?.radius ?? 0) * _scale.setFromMatrixScale(o.matrixWorld).x > BIG;
+      yes = m.isInstancedMesh || (g.boundingSphere?.radius ?? 0) * _scale.setFromMatrixScale(o.matrixWorld).x > big;
     }
   }
   if (yes) o.layers.enable(MIRRORED);
   else o.layers.disable(MIRRORED);
-  for (const c of o.children) choose(c, mine);
+  for (const c of o.children) choose(c, mine, big, people);
 }
 
 /** `theme`: de qué lugar es el acabado (film.ts). */
@@ -135,7 +139,7 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
   useEffect(() => {
     if (!on) return;
     const cam = new THREE.PerspectiveCamera();
-    if (!all) cam.layers.set(MIRRORED);
+    cam.layers.set(MIRRORED);
     const size = new THREE.Vector2(), css = new THREE.Vector2();
     const seen: THREE.Object3D[] = [];
     let copy: THREE.FramebufferTexture | null = null;
@@ -162,18 +166,16 @@ export function Mirror({ ambience, features, theme }: { ambience: Ambience; feat
         have = false;
         return;
       }
-      if (!all) {
-        // En los equipos justos, una de cada dos imágenes: la otra lee la de antes desde donde se hizo, y no
-        // se nota (el suelo sabe a qué sitio de esa imagen le toca).
-        odd = !odd;
-        if (odd && have) return;
-        const now = performance.now();
-        if (now - at > LOOK_AGAIN_MS || (chosen !== sunChanges() && now - at > 250) || version !== world.getEntitiesVersion()) {
-          at = now;
-          chosen = sunChanges();
-          version = world.getEntitiesVersion();
-          choose(scene, false);
-        }
+      // En los equipos justos, una de cada dos imágenes: la otra lee la de antes desde donde se hizo, y no
+      // se nota (el suelo sabe a qué sitio de esa imagen le toca).
+      odd = !odd;
+      if (!all && odd && have) return;
+      const now = performance.now();
+      if (now - at > LOOK_AGAIN_MS || (chosen !== sunChanges() && now - at > 250) || version !== world.getEntitiesVersion()) {
+        at = now;
+        chosen = sunChanges();
+        version = world.getEntitiesVersion();
+        choose(scene, false, all ? MEDIUM : BIG, all);
       }
       gl.getDrawingBufferSize(size);
       const W = Math.max(16, Math.round(size.x * scale)), H = Math.max(16, Math.round(size.y * scale));

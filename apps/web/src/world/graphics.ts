@@ -72,7 +72,7 @@ export interface Features {
    * parte de la resolución (0 = no refleja).
    */
   mirror: number;
-  /** En el reflejo sale todo; si no, solo lo grande y lo que brilla. */
+  /** En el reflejo salen también lo mediano y la gente; si no, solo lo grande y lo que brilla. */
   mirrorAll: boolean;
   /** Sonda de reflejos: una foto de la propia plaza como mapa de entorno (a `ENV_SIZE`). */
   probe: boolean;

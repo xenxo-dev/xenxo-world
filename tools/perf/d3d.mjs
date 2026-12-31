@@ -80,9 +80,12 @@ for (const [i, c] of cases.entries()) {
     localStorage.setItem("xenxo:resolution", JSON.stringify("100"));
   }, [quality, ambience]);
   const page = ctx.pages()[0] ?? await ctx.newPage();
-  const errs = [];
+  const errs = [], warns = new Map();
   page.on("pageerror", (e) => errs.push("page: " + e.message.slice(0, 400)));
-  page.on("console", (m) => { if (m.type() === "error" || /xenxo\]|shader|GL_INVALID/i.test(m.text())) errs.push(m.text().slice(0, 700)); });
+  page.on("console", (m) => {
+    for (const w of m.text().match(/(?:warning|error) X\d+: [^\n]*/g) ?? []) warns.set(w, (warns.get(w) ?? 0) + 1);
+    if (m.type() === "error" || /xenxo\]|shader|GL_INVALID/i.test(m.text())) errs.push(m.text().slice(0, 700));
+  });
   let st = null, gone = null;
   try {
     await page.goto(base + place, { waitUntil: "load", timeout: 120000 });
@@ -101,6 +104,7 @@ for (const [i, c] of cases.entries()) {
   console.log(st?.lost ? `PIERDE LA GRÁFICA a los ${st.lost} ms` : st?.gpu ? "no pierde la gráfica" : "SIN GRÁFICA", `· pantalla de carga fuera: ${gone ?? "no"} ms · programas ${l.length}, sin acabar ${l.filter((x) => x.ms === null).length} · suma ${ms.reduce((a, b) => a + b, 0)} ms, el peor ${ms[0]} ms, mediana ${ms[ms.length >> 1]} ms`);
   for (const x of [...l].filter((x) => x.ms !== null).sort((a, b) => b.ms - a.ms).slice(0, 5)) console.log(`   ${x.ms ?? "sin acabar"} ms · desde ${x.at} · ${x.n} letras · ${x.name}`);
   if (st?.bad.length) console.log("shaders que no compilan:\n" + [...new Set(st.bad)].slice(0, 6).join("\n---\n"));
+  if (warns.size) console.log("lo que dice el compilador de Direct3D:\n" + [...warns].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([w, n]) => `   ${n}× ${w.slice(0, 200)}`).join("\n"));
   if (errs.length) console.log("avisos:\n" + [...new Set(errs)].slice(0, 12).join("\n"));
   if (st?.lost || !st?.gpu || st?.bad.length || gone === null) bad++;
   await ctx.close().catch(() => {});

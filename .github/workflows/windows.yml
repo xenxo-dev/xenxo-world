@@ -8,7 +8,7 @@ jobs:
   web:
     strategy:
       matrix:
-        ref: [nueva]
+        ref: [nueva, antes]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [nueva]
+        ref: [nueva, antes]
     runs-on: windows-latest
     timeout-minutes: 40
     defaults: { run: { shell: bash } }
@@ -48,7 +48,7 @@ jobs:
           tail -n 5 rt.log; echo ---; tail -n 5 web.log
       - name: El mundo con Direct3D
         env: { OUT: d3d-out, DEBUG: "pw:browser*", MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" }
-        run: node tools/perf/d3d.mjs "/ night low" "/ day ultra" "/d/plaza day medium" "/d/plaza night ultra" "/d/cero night high" "/d/cero day medium touch" "/d/arcade night ultra" "/d/pixel day high" "/d/taller day low" "/d/vertical/patio day medium touch" "/d/vertical/trastorre day ultra" "/d/vertical night high" 2> chrome.log || true; grep -v launching chrome.log | grep -iE "gpu process|exit_code|GpuWatchdog|device removed|hung|D3D11|ERROR:(gpu|angle|gles|shared|command)" | sed 's/^[^ ]* //' | cut -c1-400 | sort | uniq -c | sort -rn | head -40
+        run: node tools/perf/d3d.mjs "/ night low" "/ day ultra" "/d/cero night high" "/d/vertical day high" "/d/arcade night ultra" "/d/vertical/patio day medium touch" 2> chrome.log || true; grep -v launching chrome.log | grep -iE "gpu process|exit_code|GpuWatchdog|device removed|hung|D3D11|ERROR:(gpu|angle|gles|shared|command)" | sed 's/^[^ ]* //' | cut -c1-400 | sort | uniq -c | sort -rn | head -40
       - name: Volcados
         if: always()
         run: |

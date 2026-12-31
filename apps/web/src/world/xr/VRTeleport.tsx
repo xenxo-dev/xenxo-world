@@ -34,7 +34,7 @@ export function VRTeleport() {
     return g;
   }, []);
   const lineMat = useMemo(() => new THREE.LineBasicMaterial({ color: VALID, transparent: true, opacity: 0.9 }), []);
-  const ringMat = useMemo(() => new THREE.MeshBasicMaterial({ color: VALID, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }), []);
+  const ringMat = useMemo(() => new THREE.MeshBasicMaterial({ color: VALID, transparent: true, opacity: 0.85, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }), []);
   const ringGeom = useMemo(() => new THREE.RingGeometry(0.22, 0.3, 32).rotateX(-Math.PI / 2), []);
   useEffect(() => () => void (geom.dispose(), lineMat.dispose(), ringMat.dispose(), ringGeom.dispose(), vrCancelAim()), [geom, lineMat, ringMat, ringGeom]);
   const lineObj = useMemo(() => new THREE.Line(geom, lineMat), [geom, lineMat]);

@@ -18,6 +18,34 @@ const check = (ok: boolean, what: string) => {
 const DEVICE = process.env.XENXO_TEST_DEVICE;
 
 if (!DEVICE) {
+  {
+    const THREE = await import("three");
+    const { addText, cullTexts, isText, MIN_PX } = await import("../src/world/far-texts.ts");
+    const scene = new THREE.Scene();
+    const put = (z: number, fontSize: number, scale = 1) => {
+      const t = Object.assign(new THREE.Object3D(), { fontSize });
+      const g = new THREE.Group();
+      g.position.z = z;
+      g.scale.setScalar(scale);
+      scene.add(g.add(t));
+      addText(t);
+      return t;
+    };
+    // Con 1080 píxeles de alto y 70° de ángulo, un metro a un metro ocupa 771: una letra de 0,48 m se lee hasta los 82 m.
+    const px = 1080 / 2 / Math.tan((35 * Math.PI) / 180), reach = (0.48 * px) / MIN_PX;
+    const near = put(reach * 0.9, 0.48), far = put(reach * 1.1, 0.48), big = put(reach * 1.9, 0.48, 2), gone = put(5, 0.2);
+    scene.updateMatrixWorld();
+    const seen = (t: InstanceType<typeof THREE.Object3D>) => t.layers.isEnabled(0);
+    gone.layers.disable(0);
+    gone.removeFromParent();
+    cullTexts(0, 0, 0, px, 1000);
+    check(seen(near) && !seen(far) && seen(big), `textos: el que no se lee no se dibuja (una letra de 48 cm, hasta ${reach.toFixed(0)} m), según lo que mide de verdad`);
+    check(seen(gone) && !isText(gone) && isText(near), "el que sale de la escena se olvida y queda como estaba");
+    cullTexts(0, 0, reach * 0.5, px, 1050);
+    const early = seen(far);
+    cullTexts(0, 0, reach * 0.5, px, 1300);
+    check(!early && seen(far), "y al acercarse, vuelve (se repasa unas pocas veces por segundo)");
+  }
   const { FpsWatch, slowBelow, lowerDpr, MIN_DPR, MIN_UPSCALED_DPR, LateDecline, LATE_STRIKES } = await import("../src/world/perf.ts");
   type Watch = InstanceType<typeof FpsWatch>;
   /** `secs` segundos a `fps`. Devuelve cuántas veces ha pedido bajar y el reloj al acabar. */

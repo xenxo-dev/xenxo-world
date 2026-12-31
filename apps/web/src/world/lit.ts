@@ -275,11 +275,11 @@ uniform vec4 xSunOff;
 uniform vec2 xSunSoft;
 // Cuánto sol llega según un mapa: cuatro muestras (cada una, cuatro texeles) en rombo, o una.
 float xenxoSunTaps( highp sampler2DShadow map, vec3 p, float r ) {
-	if ( r <= 0.0 ) return texture( map, p );
-	return ( texture( map, vec3( p.xy + vec2( -0.75, -0.25 ) * r, p.z ) )
-		+ texture( map, vec3( p.xy + vec2( 0.25, -0.75 ) * r, p.z ) )
+	float sun = texture( map, vec3( p.xy + vec2( -0.75, -0.25 ) * r, p.z ) );
+	if ( r > 0.0 ) sun = ( sun + texture( map, vec3( p.xy + vec2( 0.25, -0.75 ) * r, p.z ) )
 		+ texture( map, vec3( p.xy + vec2( 0.75, 0.25 ) * r, p.z ) )
 		+ texture( map, vec3( p.xy + vec2( -0.25, 0.75 ) * r, p.z ) ) ) * 0.25;
+	return sun;
 }
 // El sitio de un punto en un mapa (lit.ts, sunSpot).
 vec3 xenxoSunSpot( vec3 w, vec4 at ) {

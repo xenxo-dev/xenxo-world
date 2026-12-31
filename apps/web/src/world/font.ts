@@ -6,7 +6,9 @@ import interCyrillicExt from "@fontsource/inter/files/inter-cyrillic-ext-600-nor
 import interGreek from "@fontsource/inter/files/inter-greek-600-normal.woff?url";
 import interGreekExt from "@fontsource/inter/files/inter-greek-ext-600-normal.woff?url";
 import interVietnamese from "@fontsource/inter/files/inter-vietnamese-600-normal.woff?url";
+import type * as THREE from "three";
 import { Text as TroikaText, configureTextBuilder } from "troika-three-text";
+import { addText } from "./far-texts";
 import { COVERAGE } from "./font-coverage";
 
 export const FONT_URL: string = inter;
@@ -103,6 +105,7 @@ type TroikaText = (typeof TroikaText)["prototype"] & { __xBase?: string; __xFont
 const proto = TroikaText.prototype as TroikaText;
 const sync = proto.sync;
 proto.sync = function (this: TroikaText, cb?: () => void) {
+  addText(this as unknown as THREE.Object3D);
   // La fuente que pidió la app (y no la que eligió este parche la vez anterior).
   if (typeof this.font === "string" && this.font !== this.__xFont) this.__xBase = this.font;
   const base = this.__xBase;

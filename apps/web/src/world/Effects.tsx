@@ -21,7 +21,7 @@ export default function Effects({ features, ambience, enabled = true, fixed = fa
   const night = ambience === "night";
   const composer = useRef<Composer | null>(null);
   const effects = [
-    features.ao && <N8AO key="ao" halfRes aoRadius={1.6} distanceFalloff={1} intensity={night ? 1.5 : 2.4} />,
+    features.ao && <N8AO key="ao" ref={plainAO} halfRes aoRadius={1.6} distanceFalloff={1} intensity={night ? 1.5 : 2.4} />,
     features.bloom && (
       <Bloom
         key="bloom"
@@ -46,6 +46,17 @@ export default function Effects({ features, ambience, enabled = true, fixed = fa
       <ComposerRender composer={composer} enabled={enabled} fixed={fixed} />
     </>
   );
+}
+
+/**
+ * N8AO vuelve a dibujar todo lo transparente, dos veces por imagen (y recorre la escena entera otras cuatro), para
+ * que la oclusión no toque lo que hay por delante de un rincón. En una ciudad llena de neones era un tercio de
+ * lo que costaba cada imagen, y sin ello no se nota: fuera.
+ */
+function plainAO(pass: { autoDetectTransparency: boolean; configuration: { transparencyAware: boolean } } | null) {
+  if (!pass) return;
+  pass.autoDetectTransparency = false;
+  pass.configuration.transparencyAware = false;
 }
 
 /** Lo que miden ahora los búferes y las pasadas del post-proceso. */

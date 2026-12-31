@@ -541,7 +541,7 @@ function Bursts({ night }: { night: boolean }) {
   const made = useMemo(() => {
     const group = new THREE.Group();
     const rings = Array.from({ length: RINGS }, () => {
-      const mat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+      const mat = new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
       const m = new THREE.Mesh(ringGeo, mat);
       m.visible = false;
       m.renderOrder = 2;

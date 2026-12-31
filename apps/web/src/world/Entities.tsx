@@ -8,6 +8,7 @@ import { assetUrl } from "../config";
 import { labelLang, useLang } from "../i18n";
 import { useWorldVersion, world } from "../net/world-store";
 import { useCollected } from "../net/activity-store";
+import { cullTexts, XR_PX } from "./far-texts";
 import { FONT_URL, NEON_FONT_URL, NEON_SCALE, SIGN_FONT_URL, SIGN_SCALE } from "./font";
 import type { Ambience, Features } from "./graphics";
 import { useFrame } from "@react-three/fiber";
@@ -599,7 +600,7 @@ function Spin({ on, children }: { on: boolean; children: ReactNode }) {
   return <group ref={g}>{children}</group>;
 }
 
-/** Avanza el reloj de los hologramas y de lo que gira (uno para todos). */
+/** Avanza el reloj de los hologramas y de lo que gira (uno para todos), y repasa qué textos se leen desde aquí. */
 function HologramClock() {
   useFrame((state) => {
     const t = state.clock.elapsedTime;
@@ -608,6 +609,8 @@ function HologramClock() {
       o.rotation.y = t * 1.1;
       o.position.y = Math.sin(t * 1.8) * 0.12;
     }
+    const { camera, gl } = state, at = camera.position;
+    cullTexts(at.x, at.y, at.z, gl.xr.isPresenting ? XR_PX : (camera.projectionMatrix.elements[5]! * gl.domElement.height) / 2, performance.now());
   });
   return null;
 }
