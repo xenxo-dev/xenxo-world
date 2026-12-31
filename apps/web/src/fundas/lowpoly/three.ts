@@ -46,6 +46,7 @@ export function lpObjects(r: LpRecipe, faces = true): LpObjects {
   const skinned = (g: THREE.BufferGeometry, m: THREE.Material, name: string) => {
     const mesh = new THREE.SkinnedMesh(g, m);
     mesh.name = name;
+    mesh.castShadow = true;
     root.add(mesh);
     mesh.bind(skeleton, new THREE.Matrix4());
     meshes.push(mesh);

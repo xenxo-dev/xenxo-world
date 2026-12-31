@@ -55,10 +55,7 @@ export function Sky({ ambience }: { ambience: Ambience }) {
             float star = step(0.9965, h) * smoothstep(0.05, 0.35, y);
             star *= 0.6 + 0.4 * sin(time * 1.7 + h * 91.0);
             c += night * star * vec3(1.6, 1.6, 2.0);
-            // Como cualquier material: sin esto, donde no hay post-proceso salía mucho más oscuro que donde sí.
             gl_FragColor = vec4(c, 1.0);
-            #include <tonemapping_fragment>
-            #include <colorspace_fragment>
           }`,
       }),
     [],

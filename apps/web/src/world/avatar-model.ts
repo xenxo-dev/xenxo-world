@@ -13,7 +13,6 @@ import { attachPhone, detachPhone, onPhone } from "./people/phone";
 import type { Rig } from "./people/rig";
 import type { Motion } from "./motion";
 import { graphics } from "./graphics";
-import { castSun } from "./lit";
 import { addSprings, SKIRT_STANCE, springBodyOf } from "./springs";
 import { mouthAt, VISEMES, type Mouth } from "./people/mouth";
 
@@ -67,7 +66,7 @@ function normalize(root: THREE.Object3D, keepRealScale = false) {
 }
 
 /**
- * Los personajes dan sombra (la del mapa cercano: solo en escritorio, lit.ts). Las mallas con
+ * Los personajes proyectan sombra (solo se ve en equipos con sombras activadas). Las mallas con
  * huesos se recortan con una esfera holgada (su caja en reposo más medio metro: cabe cualquier
  * gesto, sentado o bailando): sin recorte, cada personaje se dibujaba aunque estuviera detrás de la
  * cámara, y en una ciudad con gente era casi todo el trabajo de la tarjeta gráfica.
@@ -88,7 +87,8 @@ function tune(root: THREE.Object3D) {
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     if (m.isMesh) {
-      castSun(m, true, true);
+      m.castShadow = true;
+      m.receiveShadow = false;
       if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
         const g = m.geometry;
         g.computeBoundingBox();
@@ -141,7 +141,7 @@ export function freezable(o: THREE.Object3D) {
 /** Personajes de decorado (peatones y residentes): sin sombra, que no se note su ausencia y cuesta otra pasada. */
 export function withoutShadows(root: THREE.Object3D) {
   root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) castSun(o, false);
+    if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = false;
   });
 }
 

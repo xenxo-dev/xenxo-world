@@ -116,8 +116,6 @@ function sendPose(now: number, motion: Motion) {
 const _yawE = new THREE.Euler();
 const _carQ = new THREE.Quaternion();
 const _seat = new THREE.Vector3();
-/** Uno mismo sale siempre en el reflejo del suelo (Mirror.tsx). */
-const MIRRORED = { mirror: true };
 const _camUp = new THREE.Vector3();
 const _rigAt = new THREE.Vector3();
 const _rigCam = new THREE.Vector3();
@@ -720,7 +718,7 @@ export function Player({ active }: { active: boolean }) {
           <LooseWheels source={looseWheels} />
         </Suspense>
       )}
-      <group ref={avatar} userData={MIRRORED}>
+      <group ref={avatar}>
         <AvatarBody avatar={myAvatar} lp={user ? null : guestLpCode} seed={world.sessionId ?? "local"} motion={motion} />
         <HeldWeapon motion={motion} who={SELF_GUN} />
         <Suspense fallback={null}>

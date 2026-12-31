@@ -215,25 +215,11 @@ function litWindows(material: THREE.Material, strength: number) {
  * El mapa emisivo es el mismo albedo, pero solo emite lo que parece una ventana encendida
  * (colores cálidos o muy claros); la estructura gris y los cristales oscuros no.
  */
-function facadeGlow(material: THREE.Material, strength: number, glass: number) {
+function facadeGlow(material: THREE.Material, strength: number) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGlow = { value: strength };
-    shader.uniforms.uGlass = { value: glass };
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uGlow;\nuniform float uGlass;")
-      // Al sol, las ventanas (lo liso de la fachada) son cristal: se ve el cielo en ellas, no un agujero negro.
-      .replace(
-        "#include <metalnessmap_fragment>",
-        `#include <metalnessmap_fragment>
-        #ifdef USE_ROUGHNESSMAP
-        {
-          float glass = uGlass * (1.0 - smoothstep(0.06, 0.24, texelRoughness.g));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.31, 0.37, 0.45), glass);
-          metalnessFactor = mix(metalnessFactor, 1.0, glass);
-          roughnessFactor = mix(roughnessFactor, 0.12, glass);
-        }
-        #endif`,
-      )
+      .replace("#include <common>", "#include <common>\nuniform float uGlow;")
       .replace(
         "#include <emissivemap_fragment>",
         `#ifdef USE_EMISSIVEMAP
@@ -247,7 +233,7 @@ function facadeGlow(material: THREE.Material, strength: number, glass: number) {
         #endif`,
       );
   };
-  material.customProgramCacheKey = () => "xenxo-facade";
+  material.customProgramCacheKey = () => `xenxo-facade-${strength}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -365,44 +351,13 @@ export function neonGlow(ambience: Ambience, bloom: boolean) {
 // Con mapa de rugosidad, el valor lo multiplica (la chapa de Vertical: 0,63 de media → satinada).
 const ROUGH: Record<string, number> = { azulejo: 0.35, ventana: 0.06, agua: 0.04, fruta: 0.5, flor: 0.8, hoja: 0.85, chapa: 0.72 };
 
-/** Hasta qué claridad (lineal) se aclaran los tintes, y con qué curva de día y de noche (1 = nada). */
-const LIFT_KNEE = 0.35;
-const LIFT_CURVE: Record<Ambience, number> = { day: 0.4, night: 0.66 };
-const _grey = new THREE.Color();
-
-/**
- * El tinte de un material en una ciudad. Los eligió la noche: un suelo o un muro casi negros, para que manden
- * los neones. Pero algo tan oscuro no existe (el asfalto nuevo, lo más oscuro de una calle, devuelve un 4 % de la
- * luz; aquellos, menos de un 1 %): de día, ni el sol ni las sombras se veían, y todo era una silueta; de
- * noche, los muros eran un agujero. Aquí lo oscuro sube (de día, mucho más) con una curva que conserva quién
- * es más oscuro que quién, y al sol, algo menos saturado; lo claro no se toca.
- */
-export function cityTint(tint: THREE.Color, ambience: Ambience): THREE.Color {
-  const l = 0.2126 * tint.r + 0.7152 * tint.g + 0.0722 * tint.b;
-  if (l >= LIFT_KNEE || l <= 0) return tint;
-  const curve = LIFT_CURVE[ambience];
-  const up = Math.pow(LIFT_KNEE, 1 - curve) * Math.pow(l, curve);
-  const out = tint.clone().multiplyScalar(up / l);
-  return ambience === "day" ? out.lerp(_grey.setScalar(up), 0.6 * (1 - l / LIFT_KNEE)) : out;
-}
-
-/** Cuánto pesa la oclusión horneada: donde da cero (caras pegadas a otras) no queda un negro absoluto. */
-const AO_DEPTH = 0.9;
-/** Un metal muy oscuro no existe: es metal pintado, que tiene color propio y no solo lo que refleja. */
-const METAL_MIN = 0.12;
-
 /**
  * Material de biblioteca para un nivel y un ambiente. `ao` es el mapa de oclusión horneado
- * del propio modelo (segundo canal UV); se conserva. `city`: en la plaza o un distrito (no en el nexo).
+ * del propio modelo (segundo canal UV); se conserva.
  */
-export function libraryMaterial(ref: LibraryRef, f: Features, ambience: Ambience, ao: THREE.Texture | null, dim = 1, city = false): THREE.Material {
-  const { lib } = ref;
+export function libraryMaterial(ref: LibraryRef, f: Features, ambience: Ambience, ao: THREE.Texture | null, dim = 1): THREE.Material {
+  const { lib, tint } = ref;
   const night = ambience === "night";
-  const glows = lib === "neon" || lib === "oscuro" || lib === "pantalla" || lib === "farol";
-  let tint = city && !glows ? cityTint(ref.tint, ambience) : ref.tint;
-  // El escaneo de las fachadas es mucho más oscuro que los demás (su media, 0,15; la de los otros, 0,64).
-  const sunny = city && !night && lib === "fachada";
-  if (sunny) tint = tint.clone().multiplyScalar(2.4);
 
   if (lib === "neon") {
     // `dim` baja el exceso de brillo donde hay mucho neón junto (el nexo): solo con bloom, para
@@ -447,13 +402,13 @@ export function libraryMaterial(ref: LibraryRef, f: Features, ambience: Ambience
   // Materiales con textura escaneada
   const size = f.textures;
   const map = size ? tex(lib, "albedo", size) : null;
-  const metal = (lib === "hierro" || lib === "metal") && 0.2126 * ref.tint.r + 0.7152 * ref.tint.g + 0.0722 * ref.tint.b > METAL_MIN;
+  const metal = lib === "hierro" || lib === "metal";
   // Fachadas: de noche se encienden sus ventanas (por encima de 1 solo con bloom; en VR y móvil, 1).
   const glow = lib === "fachada" && map ? (night ? (f.bloom ? 2 : 1) : 0.12) : 0;
   const lit = glow ? { emissive: new THREE.Color(0xffffff), emissiveMap: map } : {};
   if (!f.pbr) {
-    const m = new THREE.MeshLambertMaterial({ color: tint, map, aoMap: ao, aoMapIntensity: AO_DEPTH, ...lit });
-    if (glow) facadeGlow(m, glow, 0);
+    const m = new THREE.MeshLambertMaterial({ color: tint, map, aoMap: ao, aoMapIntensity: 1, ...lit });
+    if (glow) facadeGlow(m, glow);
     return m;
   }
   const normalMap = size && f.normalMaps ? tex(lib, "normal", size) : null;
@@ -467,10 +422,10 @@ export function libraryMaterial(ref: LibraryRef, f: Features, ambience: Ambience
     roughness: ROUGH[lib] ?? (rm ? 1 : 0.85),
     metalness: metal ? 1 : 0,
     aoMap: ao,
-    aoMapIntensity: AO_DEPTH,
+    aoMapIntensity: 1,
     ...lit,
   });
-  if (glow) facadeGlow(m, glow, sunny ? 1 : 0);
+  if (glow) facadeGlow(m, glow);
   return m;
 }
 

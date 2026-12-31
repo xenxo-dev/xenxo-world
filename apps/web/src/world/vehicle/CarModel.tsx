@@ -14,7 +14,6 @@ import * as THREE from "three";
 import { SEED_ASSETS } from "../../../../realtime/src/seed-assets";
 import { assetUrl } from "../../config";
 import { useGraphics } from "../graphics";
-import { castSun } from "../lit";
 import { lightweight } from "../materials";
 import { useWarmedAll } from "../useWarmed";
 import { CAR } from "./car";
@@ -236,6 +235,7 @@ function useCarScene(name: string, light: boolean, pbr: boolean, part: Part, loo
       if (!pbr) mat = lightweight(mat);
       if (ghost) {
         mat = ghostOf(mat);
+        m.castShadow = false;
         m.renderOrder = 3;
       } else if (look && part !== "wheel") {
         const base = m.matrixWorld.clone();
@@ -245,7 +245,6 @@ function useCarScene(name: string, light: boolean, pbr: boolean, part: Part, loo
         if (hinge) doors.push({ mat, base });
       }
       m.material = mat;
-      castSun(m, !ghost, true);
     });
     return { scene: c, doors, own };
   }, [gltf, pbr, paint, ghost, look, part, plate]);
@@ -253,30 +252,6 @@ function useCarScene(name: string, light: boolean, pbr: boolean, part: Part, loo
   useEffect(() => () => made.own.forEach((m) => m.dispose()), [made]);
   return made;
 }
-
-/** La mancha de sombra de debajo (los bajos no dejan pasar la luz): sin ella el coche parece flotar. */
-const shadeGeo = new THREE.PlaneGeometry(CAR.width + 1, CAR.length + 1).rotateX(-Math.PI / 2);
-const shadeMat = new THREE.ShaderMaterial({
-  vertexShader: /* glsl */ `
-    varying vec2 vP;
-    void main() {
-      vP = position.xz;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    varying vec2 vP;
-    void main() {
-      vec2 q = abs(vP) - vec2(${(CAR.width / 2 - 0.45).toFixed(3)}, ${(CAR.length / 2 - 0.45).toFixed(3)});
-      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
-      gl_FragColor = vec4(0.01, 0.012, 0.024, 0.72 * (1.0 - smoothstep(-0.15, 0.62, d)));
-      #include <colorspace_fragment>
-    }`,
-  transparent: true,
-  depthWrite: false,
-  polygonOffset: true,
-  polygonOffsetFactor: -2,
-  polygonOffsetUnits: -2,
-});
 
 export const CarModel = memo(function CarModel({ handle, paint, ghost = false, plate }: { handle: CarHandle; paint: string; ghost?: boolean; plate?: string }) {
   const g = useGraphics();
@@ -324,7 +299,6 @@ export const CarModel = memo(function CarModel({ handle, paint, ghost = false, p
 
   return (
     <group ref={(o) => void (handle.root = o)} visible={false}>
-      {ready && !ghost && <mesh geometry={shadeGeo} material={shadeMat} position={[0, 0.03, CAR.centerZ]} renderOrder={1} />}
       {ready && <primitive object={body.scene} />}
       <group ref={(o) => void (handle.doorL = o)} position={[hl.x, hl.y, hl.z]}>
         {ready && <primitive object={doorL.scene} />}

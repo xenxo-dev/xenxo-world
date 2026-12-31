@@ -835,7 +835,7 @@ export function CityBuildings({ parts, rich, order = 0, themed = false }: { part
 
 /**
  * El suelo de alrededor de un distrito (`DISTRICT`). Lo primero, su ronda: hasta la primera calle de
- * la ciudad sigue el suelo de losas de dentro, y solo la cruzan las dos avenidas de los
+ * la ciudad sigue el suelo de losas oscuras de dentro, y solo la cruzan las dos avenidas de los
  * ejes, que salen del distrito. Después, según el tema (`G_STYLE`): 0 = calles de ciudad, 1 = el
  * tablero de Píxel, 2 = patios de fábrica, 3 = solares de tierra, 4 = pueblo y campos, 5 = desierto.
  * Los colores de cada uno llegan como constantes (`G_LAMP`, `G_FAR_D`, `G_FAR_N`).
@@ -858,12 +858,11 @@ const DISTRICT_GROUND_GLSL = /* glsl */ `
     bool night = uNight > 0.5;
     if (m < ${APRON.toFixed(1)}) {
       vec2 ax = 1.0 - smoothstep(vec2(${(ROAD / 2).toFixed(1)}) - e, vec2(${(ROAD / 2).toFixed(1)}) + e, abs(q));
-      // Lo que se ve de las losas de dentro (medido: materials.ts, cityTint, las aclara al sol).
-      vec3 col = night ? vec3(0.004, 0.007, 0.014) : vec3(0.102, 0.116, 0.115);
+      vec3 col = night ? vec3(0.004, 0.006, 0.012) : vec3(0.034, 0.045, 0.076);
       // Las juntas de las losas (cada 2 m), de cerca.
       vec2 t = abs(fract(q / 2.0) - 0.5);
-      col *= 1.0 + (night ? 0.45 : 0.12) * fine * step(0.47, max(t.x, t.y));
-      col = mix(col, night ? vec3(0.006, 0.007, 0.012) : vec3(0.086, 0.094, 0.096), max(ax.x, ax.y) * 0.6);
+      col *= 1.0 + 0.45 * fine * step(0.47, max(t.x, t.y));
+      col = mix(col, night ? vec3(0.006, 0.007, 0.012) : vec3(0.03, 0.036, 0.055), max(ax.x, ax.y) * 0.6);
       // Las dos líneas de borde de cada avenida.
       vec2 ed = 1.0 - smoothstep(vec2(0.1), vec2(0.1) + e * 0.6, abs(abs(q) - 5.6));
       float line = max(ed.x * step(abs(q.x), 6.5), ed.y * step(abs(q.y), 6.5)) * (1.0 - smoothstep(1.5, 6.0, mpx));

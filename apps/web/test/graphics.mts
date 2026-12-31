@@ -244,8 +244,7 @@ if (!DEVICE) {
     graphics.setLook("pixel");
     graphics.setXR(true);
     const xr = graphics.features;
-    check(xr.antialias && !xr.post && !xr.bloom && xr.rain === 0, "en VR: MSAA, sin post-proceso y sin gotas");
-    check(xr.shadows === 0 && !xr.sunSoft && xr.haze === 0 && xr.mirror === 0, "y de la luz del lugar, solo las sombras de su mapa, con una muestra: ni el lugar dibujado dos veces ni haces");
+    check(xr.antialias && !xr.post && !xr.bloom && xr.shadows === 0 && xr.rain === 0, "en VR: MSAA, sin post-proceso, sin sombras y sin gotas");
     check(xr.upscale === null && graphics.upscale === null && graphics.renderScale === 1, "en VR no se reescala (lo hace el visor), aunque en Ajustes ponga 50 %");
     check(graphics.sceneScale(1) === 1, "ni se ve en píxeles");
     check(graphics.features === xr, "y el mismo objeto cada vez");
@@ -254,11 +253,6 @@ if (!DEVICE) {
     check(graphics.features === first && graphics.renderScale === 0.5 && graphics.upscale === "pixel", "al salir de la VR vuelve lo de antes");
     graphics.setLook("normal");
     graphics.setScalePref("auto");
-    // Si no llega, lo primero que se quita es el reflejo del suelo (World.tsx, FpsGuard); y elegir el nivel lo devuelve.
-    graphics.mirrorOff = true;
-    check(graphics.features === first, "quitar el reflejo del suelo no rehace nada (los charcos siguen, sin imagen)");
-    graphics.setPref("auto");
-    check(!graphics.mirrorOff, "y vuelve al elegir el nivel");
     // Bajar de nivel no cambia el tamaño del canvas: se vaciaría con la escena a la vista.
     check(graphics.canvasDpr(first) === first.dpr, "el canvas, con la resolución del nivel");
     const before = graphics.tier;
@@ -272,8 +266,7 @@ if (!DEVICE) {
     for (const tier of TIERS) {
       graphics.setPref(tier);
       const f = graphics.features;
-      check(f === graphics.features && f.antialias && !f.post && !f.bloom && !f.pointLights && f.lightPools, `«${tier}»: MSAA, sin post-proceso ni luces puntuales, y el mismo objeto cada vez`);
-      check(f.sunMap <= 2048 && (DEVICE === "quest" || f.sunMap > 0) && f.shadows === 0 && f.haze <= 5 && !f.mirrorAll, `«${tier}»: sombras del sol, las del mapa del lugar (${f.sunMap}); nada de mapas en cada imagen`);
+      check(f === graphics.features && f.antialias && !f.post && !f.bloom && f.shadows === 0 && !f.pointLights && f.lightPools, `«${tier}»: MSAA, sin post-proceso ni sombras ni luces puntuales, y el mismo objeto cada vez`);
       check(f.upscale === (tier === "low" ? "easu" : "fsr"), `«${tier}»: reescala con ${f.upscale === "easu" ? "EASU (una pasada)" : "FSR 1 entero"}`);
     }
     graphics.setPref("auto");
@@ -283,7 +276,6 @@ if (!DEVICE) {
       graphics.setXR(true);
       const xr = graphics.features;
       check(xr === graphics.features && xr.rain === 0 && xr.clipFps === 0 && xr.dpr[1] === 1 && xr.upscale === null, "dentro de las gafas: sin gotas, sin grabar, a resolución nativa y sin reescalar, y el mismo objeto cada vez");
-      check(xr.sunMap === 2048 && !xr.sunSoft && xr.haze === 0 && xr.mirror === 0, "con las sombras del sol del lugar (una muestra), sin haces y con los charcos sin imagen");
       graphics.setXR(false);
     }
   }
